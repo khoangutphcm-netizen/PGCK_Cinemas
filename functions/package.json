@@ -1,0 +1,13 @@
+{
+  "name": "pcgk-cinema-stripe",
+  "private": true,
+  "main": "index.js",
+  "engines": {"node": "22"},
+  "scripts": {"start": "node server.js"},
+  "dependencies": {
+    "express": "4.22.3",
+    "firebase-admin": "13.6.0",
+    "firebase-functions": "6.6.0",
+    "stripe": "18.5.0"
+  }
+}
