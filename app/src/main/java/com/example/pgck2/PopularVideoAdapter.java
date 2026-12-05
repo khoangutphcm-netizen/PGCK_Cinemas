@@ -77,7 +77,7 @@ public class PopularVideoAdapter extends RecyclerView.Adapter<PopularVideoAdapte
         });
         holder.itemView.setOnClickListener(v -> {
             if (context instanceof androidx.fragment.app.FragmentActivity) {
-                new MovieDetailBottomSheetDialog(video).show(
+                MovieDetailBottomSheetDialog.newInstance(video, false).show(
                         ((androidx.fragment.app.FragmentActivity) context).getSupportFragmentManager(), "movie_detail");
             }
         });

@@ -64,8 +64,14 @@ final class AdminFormDialog extends ComponentDialog {
     void onSave(View.OnClickListener action) { save.setOnClickListener(action); }
     void confirmDiscard() { confirmDiscard = true; }
     void onClose(Runnable action) { closeAction = action; }
+    boolean isSaving() { return busy; }
     private void requestClose() {
-        if (busy) return;
+        if (busy) {
+            new MaterialAlertDialogBuilder(getContext()).setTitle("Đang chờ đồng bộ")
+                    .setMessage("Bạn có thể rời form. Lệnh lưu đã gửi vẫn có thể hoàn tất khi có mạng; bản nháp sẽ được giữ lại.")
+                    .setNegativeButton("Ở lại", null).setPositiveButton("Rời form", (d,w) -> closeForm()).show();
+            return;
+        }
         if (confirmDiscard) new MaterialAlertDialogBuilder(getContext())
                 .setTitle("Rời màn hình chỉnh sửa?").setMessage("Các thay đổi chưa lưu sẽ bị bỏ.")
                 .setNegativeButton("Tiếp tục chỉnh sửa", null)
@@ -74,7 +80,7 @@ final class AdminFormDialog extends ComponentDialog {
     }
     private void closeForm() { dismiss(); if (closeAction != null) closeAction.run(); }
     void setBusy(boolean value) {
-        busy = value; save.setEnabled(!value); close.setEnabled(!value);
+        busy = value; save.setEnabled(!value); close.setEnabled(true);
         save.setText(value ? "Đang lưu…" : actionLabel);
         enable(body, !value);
     }

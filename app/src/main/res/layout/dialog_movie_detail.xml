@@ -297,6 +297,17 @@
 
             </LinearLayout>
 
+            <TextView
+                android:id="@+id/detailEngagement"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingVertical="6dp"
+                android:textColor="#AAAAAA" />
+
+            <include
+                android:id="@+id/movieComments"
+                layout="@layout/view_movie_comments" />
+
         </LinearLayout>
 
     </LinearLayout>

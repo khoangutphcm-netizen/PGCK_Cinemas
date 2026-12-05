@@ -44,13 +44,19 @@ import java.util.List;
  */
 public class MovieDetailBottomSheetDialog extends BottomSheetDialogFragment {
 
-    private final Video video;
+    private Video video;
+    private MovieComments comments;
     private ExoPlayer previewPlayer;
     private PlayerView playerViewPreview;
     private WebView wvYouTubePreview;
 
-    public MovieDetailBottomSheetDialog(Video video) {
-        this.video = video;
+    static MovieDetailBottomSheetDialog newInstance(Video video, boolean showComments) {
+        MovieDetailBottomSheetDialog dialog = new MovieDetailBottomSheetDialog();
+        Bundle arguments = new Bundle();
+        arguments.putSerializable("video", video);
+        arguments.putBoolean("showComments", showComments);
+        dialog.setArguments(arguments);
+        return dialog;
     }
 
     @Nullable
@@ -62,6 +68,7 @@ public class MovieDetailBottomSheetDialog extends BottomSheetDialogFragment {
     @Override
     public void onStart() {
         super.onStart();
+        if (comments != null) comments.start();
         if (wvYouTubePreview != null) wvYouTubePreview.onResume();
         BottomSheetDialog dialog = (BottomSheetDialog) getDialog();
         if (dialog != null) {
@@ -69,8 +76,19 @@ public class MovieDetailBottomSheetDialog extends BottomSheetDialogFragment {
             if (bottomSheet != null) {
                 BottomSheetBehavior<View> behavior = BottomSheetBehavior.from(bottomSheet);
                 // Cho phép kéo vuốt mở rộng toàn màn hình hoặc thu nhỏ nửa màn hình
-                behavior.setState(BottomSheetBehavior.STATE_HALF_EXPANDED);
+                boolean showComments = requireArguments().getBoolean("showComments");
+                behavior.setState(showComments ? BottomSheetBehavior.STATE_EXPANDED : BottomSheetBehavior.STATE_HALF_EXPANDED);
                 behavior.setSkipCollapsed(false);
+                if (showComments) {
+                    var scroll = (androidx.core.widget.NestedScrollView) requireView();
+                    View section = scroll.findViewById(R.id.movieComments);
+                    scroll.post(() -> {
+                        android.graphics.Rect bounds = new android.graphics.Rect();
+                        section.getDrawingRect(bounds);
+                        scroll.offsetDescendantRectToMyCoords(section, bounds);
+                        scroll.scrollTo(0, bounds.top);
+                    });
+                }
             }
         }
     }
@@ -78,6 +96,8 @@ public class MovieDetailBottomSheetDialog extends BottomSheetDialogFragment {
     @Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
+        video = (Video) requireArguments().getSerializable("video");
+        comments = new MovieComments(view.findViewById(R.id.movieComments), video.getId());
 
         ImageButton btnCloseDetail = view.findViewById(R.id.btnCloseDetail);
         playerViewPreview = view.findViewById(R.id.playerViewPreview);
@@ -139,7 +159,7 @@ public class MovieDetailBottomSheetDialog extends BottomSheetDialogFragment {
             if(latest!=null){Long number=latest.getLong("episodeNumber");for(Episode ep:video.getEpisodes())if(number!=null&&ep.getEpisodeNumber()==number){btnPlayMovie.setEnabled(true);btnPlayMovie.setText("Tiếp tục tập "+number);btnPlayMovie.setOnClickListener(v->playEpisodeOrMovie(view.getContext(),ep));break;}}
         });
         MaterialButton btnTrailer = view.findViewById(R.id.btnWatchTrailer);
-        btnTrailer.setVisibility(video.getVideoUrl() == null || video.getVideoUrl().trim().isEmpty()
+        btnTrailer.setVisibility(video.getTrailerUrl() == null || video.getTrailerUrl().trim().isEmpty()
                 ? View.GONE : View.VISIBLE);
         btnTrailer.setOnClickListener(v -> playEpisodeOrMovie(view.getContext(), null));
         // Nút Đóng modal
@@ -169,14 +189,14 @@ public class MovieDetailBottomSheetDialog extends BottomSheetDialogFragment {
             });
         }
         if (btnShare != null) {
-            btnShare.setOnClickListener(v -> {Intent share=new Intent(Intent.ACTION_SEND);share.setType("text/plain");share.putExtra(Intent.EXTRA_TEXT,video.getTitle()+" · PCGK Cinema\n"+video.getVideoUrl());startActivity(Intent.createChooser(share,"Chia sẻ phim"));});
+            btnShare.setOnClickListener(v -> {Intent share=new Intent(Intent.ACTION_SEND);share.setType("text/plain");share.putExtra(Intent.EXTRA_TEXT,video.getTitle()+" · PCGK Cinema\n"+video.getTrailerUrl());startActivity(Intent.createChooser(share,"Chia sẻ phim"));});
         }
         refreshEngagement(view);
     }
     private void refreshEngagement(View view){
         com.google.firebase.auth.FirebaseUser account=com.google.firebase.auth.FirebaseAuth.getInstance().getCurrentUser();
         if(account!=null)com.google.firebase.firestore.FirebaseFirestore.getInstance().collection("reactions").document(account.getUid()+"_"+video.getId()).get().addOnSuccessListener(doc->{if(!isAdded())return;LinearLayout rate=view.findViewById(R.id.btnRate);((TextView)rate.getChildAt(1)).setText(doc.exists()?("like".equals(doc.getString("value"))?"Đã thích":"Không thích"):"Đánh giá");});
-        TextView info=view.findViewWithTag("engagement");if(info==null){info=new TextView(requireContext());info.setTag("engagement");info.setTextColor(0xffaaaaaa);info.setPadding(0,16,0,16);((LinearLayout)view.findViewById(R.id.tvDetailDescription).getParent()).addView(info);}final TextView target=info;
+        TextView target = view.findViewById(R.id.detailEngagement);
         com.google.firebase.firestore.FirebaseFirestore db=com.google.firebase.firestore.FirebaseFirestore.getInstance();
         com.google.android.gms.tasks.Task<com.google.firebase.firestore.AggregateQuerySnapshot> likes=db.collection("reactions").whereEqualTo("videoId",video.getId()).whereEqualTo("value","like").count().get(com.google.firebase.firestore.AggregateSource.SERVER),dislikes=db.collection("reactions").whereEqualTo("videoId",video.getId()).whereEqualTo("value","dislike").count().get(com.google.firebase.firestore.AggregateSource.SERVER),views=db.collection("viewEvents").whereEqualTo("videoId",video.getId()).count().get(com.google.firebase.firestore.AggregateSource.SERVER);
         target.setText("Đang tải lượt xem và đánh giá…");com.google.android.gms.tasks.Tasks.whenAllSuccess(likes,dislikes,views).addOnSuccessListener(all->{if(isAdded())target.setText(views.getResult().getCount()+" lượt xem · "+likes.getResult().getCount()+" thích · "+dislikes.getResult().getCount()+" không thích");}).addOnFailureListener(e->{if(isAdded())target.setText("Chưa tải được thống kê tương tác");});
@@ -246,13 +266,13 @@ public class MovieDetailBottomSheetDialog extends BottomSheetDialogFragment {
      */
     @OptIn(markerClass = UnstableApi.class)
     private void setupTrailerPreview(Context context) {
-        if (video == null || video.getVideoUrl() == null || video.getVideoUrl().isEmpty()) return;
+        if (video == null || video.getTrailerUrl() == null || video.getTrailerUrl().isEmpty()) return;
 
-        if (video.isYouTubeVideo()) {
+        if (YouTubeUrls.videoId(video.getTrailerUrl()) != null) {
             playerViewPreview.setVisibility(View.GONE);
             wvYouTubePreview.setVisibility(View.VISIBLE);
 
-            YouTubeEmbed.load(wvYouTubePreview, video.getYouTubeVideoId(), true, new YouTubeEmbed.Listener() {
+            YouTubeEmbed.load(wvYouTubePreview, YouTubeUrls.videoId(video.getTrailerUrl()), true, new YouTubeEmbed.Listener() {
                 @Override public void onLoading(boolean loading) {}
                 @Override public void onError(String message) {
                     if (isAdded()) Toast.makeText(context, message, Toast.LENGTH_LONG).show();
@@ -265,7 +285,7 @@ public class MovieDetailBottomSheetDialog extends BottomSheetDialogFragment {
             previewPlayer = new ExoPlayer.Builder(context).build();
             playerViewPreview.setPlayer(previewPlayer);
 
-            MediaItem mediaItem = MediaItem.fromUri(Uri.parse(video.getVideoUrl()));
+            MediaItem mediaItem = MediaItem.fromUri(Uri.parse(video.getTrailerUrl()));
             previewPlayer.setMediaItem(mediaItem);
             previewPlayer.setRepeatMode(Player.REPEAT_MODE_ONE);
             previewPlayer.setVolume(0f);
@@ -276,6 +296,7 @@ public class MovieDetailBottomSheetDialog extends BottomSheetDialogFragment {
 
     @Override
     public void onStop() {
+        if (comments != null) comments.stop();
         if (previewPlayer != null) previewPlayer.pause();
         if (wvYouTubePreview != null) {
             wvYouTubePreview.evaluateJavascript("if(window.player&&player.pauseVideo)player.pauseVideo();", null);
@@ -286,6 +307,7 @@ public class MovieDetailBottomSheetDialog extends BottomSheetDialogFragment {
 
     @Override
     public void onDestroyView() {
+        comments = null;
         super.onDestroyView();
         if (previewPlayer != null) {
             previewPlayer.release();

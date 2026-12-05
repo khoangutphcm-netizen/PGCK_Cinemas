@@ -5,7 +5,12 @@ service cloud.firestore {
   function admin() { return signedIn() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'; }
   match /users/{uid} {
    allow read: if signedIn() && (request.auth.uid == uid || admin());
-   allow create: if signedIn() && request.auth.uid == uid && request.resource.data.keys().hasOnly(['email','role','createdAt']) && request.resource.data.role == 'user' && request.resource.data.email == request.auth.token.email && request.resource.data.createdAt == request.time;
+   function validProfile() {
+    return (!('displayName' in request.resource.data) || (request.resource.data.displayName is string && request.resource.data.displayName.size() <= 80))
+      && (!('photoUrl' in request.resource.data) || (request.resource.data.photoUrl is string && request.resource.data.photoUrl.size() <= 2048 && (request.resource.data.photoUrl == '' || request.resource.data.photoUrl.matches('https://.*'))));
+   }
+   allow create: if signedIn() && request.auth.uid == uid && request.resource.data.keys().hasOnly(['email','role','createdAt','displayName','photoUrl']) && request.resource.data.role == 'user' && request.resource.data.email == request.auth.token.email && request.resource.data.createdAt == request.time && validProfile();
+   allow update: if signedIn() && request.auth.uid == uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName','photoUrl']) && validProfile();
    allow update: if admin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role','displayName'])
      && request.resource.data.role in ['admin','user']
      && (request.auth.uid != uid || request.resource.data.role == 'admin');
@@ -21,8 +26,37 @@ service cloud.firestore {
           && request.resource.data.episodeNumber is int && request.resource.data.completed is bool);
    }
   }
-  match /videos/{id} { allow read: if true; allow write: if admin(); }
+  match /videos/{id} {
+   allow read: if true;
+   allow write: if admin();
+   match /comments/{commentId} {
+    function movieExists() { return exists(/databases/$(database)/documents/videos/$(id)); }
+    allow read: if movieExists();
+    allow create: if signedIn() && movieExists()
+      && request.resource.data.keys().hasOnly(['uid','authorName','text','createdAt'])
+      && request.resource.data.uid == request.auth.uid
+      && request.resource.data.authorName is string && request.resource.data.authorName.size() <= 80
+      && request.resource.data.text is string && request.resource.data.text.size() <= 500
+      && request.resource.data.text.matches('[\\s\\S]*\\S[\\s\\S]*')
+      && request.resource.data.createdAt == request.time;
+    allow delete: if signedIn() && request.auth.uid == resource.data.uid;
+   }
+  }
   match /genres/{id} { allow read: if true; allow write: if admin(); }
+  match /popular/current {
+   allow read: if true;
+   allow update: if admin()
+     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['items'])
+     && request.resource.data.items is list
+     && request.resource.data.items.size() < resource.data.items.size()
+     && resource.data.items.hasAll(request.resource.data.items);
+  }
+  match /stripeEntitlements/{uid} {
+   allow read: if signedIn() && (request.auth.uid == uid || admin());
+  }
+  match /stripeInvoices/{id} {
+   allow read: if signedIn() && (resource.data.uid == request.auth.uid || admin());
+  }
   // Demo checkout only: self-confirmation is intentional, not real payment verification.
   match /premiumOrders/{id} {
    allow read: if signedIn() && (resource.data.uid == request.auth.uid || admin());

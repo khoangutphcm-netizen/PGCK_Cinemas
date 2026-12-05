@@ -15,6 +15,7 @@ final class PlaybackIntents {
     }
 
     static Intent trailer(Context context, Video video) {
+        if (video.isLegacyMovie()) return episode(context, video, EpisodePlayback.firstEpisode(video.getEpisodes()));
         return create(context, video, video.getVideoUrl(), video.getTitle() + " — Trailer",
                 Collections.emptyList(), Collections.emptyList());
     }

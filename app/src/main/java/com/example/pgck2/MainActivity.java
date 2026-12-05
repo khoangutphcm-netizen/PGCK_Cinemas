@@ -38,6 +38,8 @@ import com.google.android.material.chip.Chip;
 import com.google.android.material.chip.ChipGroup;
 import com.google.android.material.floatingactionbutton.FloatingActionButton;
 import com.google.firebase.firestore.FirebaseFirestore;
+import com.google.firebase.firestore.DocumentSnapshot;
+import com.google.firebase.firestore.Filter;
 import com.google.firebase.firestore.QueryDocumentSnapshot;
 
 import java.util.ArrayList;
@@ -58,7 +60,34 @@ import java.util.Map;
  */
 public class MainActivity extends AppCompatActivity {
 
+    private static final int POPULAR_LIMIT = 10;
     private static final String TAG = "FIREBASE_TEST";
+    private java.util.function.Supplier<AdminDraft> draftCapture;
+    private java.util.function.Supplier<Episode> episodeCapture;
+    private Integer draftEpisodeNumber;
+    private Episode restoredEpisode;
+    private AdminDraft restoringDraft;
+    private AdminFormDialog movieEditor, episodeEditor;
+    private boolean draftChecked;
+    private final Handler draftHandler = new Handler(Looper.getMainLooper());
+    private final Runnable draftTick = new Runnable() { public void run() {
+        persistAdminDraft(); draftHandler.postDelayed(this, 2000);
+    }};
+    private void persistAdminDraft() {
+        if (draftCapture == null) return;
+        AdminDraft draft = draftCapture.get();
+        if (episodeCapture != null) { draft.episode = episodeCapture.get(); draft.originalNumber = draftEpisodeNumber; }
+        AdminDraft.save(this, draft);
+    }
+    protected void restoreAdminDraft() {
+        if (draftChecked || draftCapture != null) return;
+        draftChecked = true;
+        restoringDraft = AdminDraft.read(this);
+        if (restoringDraft != null) {
+            showAddEditVideoDialog(restoringDraft.movie);
+            Toast.makeText(this, "Đã khôi phục bản nháp quản trị", Toast.LENGTH_SHORT).show();
+        }
+    }
 
     private RecyclerView rvVideos;
     private VideoAdapter videoAdapter;
@@ -74,6 +103,7 @@ public class MainActivity extends AppCompatActivity {
     private ViewPager2 viewPagerPopular;
     private PopularVideoAdapter popularVideoAdapter;
     private List<Video> popularVideoList;
+    private DocumentSnapshot automaticPopular;
     private View layoutPopularSlider;
 
     private MaterialButton btnToggleViewMode;
@@ -517,7 +547,7 @@ public class MainActivity extends AppCompatActivity {
             videoAdapter.updateVideoList(getPaginatedList());
             updatePaginationUI();
         } else {
-            if (layoutPopularSlider != null) layoutPopularSlider.setVisibility(View.VISIBLE);
+            if (layoutPopularSlider != null) layoutPopularSlider.setVisibility(popularVideoList.isEmpty() ? View.GONE : View.VISIBLE);
             if (layoutTop10MonthHeader != null) layoutTop10MonthHeader.setVisibility(View.VISIBLE);
             if (rvTop10Month != null) rvTop10Month.setVisibility(View.VISIBLE);
 
@@ -616,7 +646,7 @@ public class MainActivity extends AppCompatActivity {
                     fullVideoList.add(video);
                 }
 
-                top10MonthList.clear();top10MonthList.addAll(fullVideoList.subList(0,Math.min(10,fullVideoList.size())));
+                CatalogOrder.newestFirst(fullVideoList);
                 if(top10MonthAdapter!=null)top10MonthAdapter.notifyDataSetChanged();
                 filterVideoList(etSearchQuery.getText().toString());
                 updatePopularSliderList();
@@ -627,19 +657,30 @@ public class MainActivity extends AppCompatActivity {
 
     private void updatePopularSliderList() {
         popularVideoList.clear();
+        Map<String, Video> catalog = new HashMap<>();
         for (Video video : fullVideoList) {
-            if (video.isPopular()) {
-                popularVideoList.add(video);
+            catalog.put(video.getId(), video);
+            if (video.isPopular() && popularVideoList.size() < POPULAR_LIMIT) popularVideoList.add(video);
+        }
+        Object items = automaticPopular == null ? null : automaticPopular.get("items");
+        com.google.firebase.Timestamp now = com.google.firebase.Timestamp.now();
+        if (items instanceof List<?>) {
+            for (Object item : (List<?>) items) {
+                if (popularVideoList.size() == POPULAR_LIMIT) break;
+                if (!(item instanceof Map<?, ?>)) continue;
+                Map<?, ?> entry = (Map<?, ?>) item;
+                Video video = catalog.get(entry.get("videoId"));
+                Object expiresAt = entry.get("expiresAt");
+                if (video != null && !popularVideoList.contains(video)
+                        && expiresAt instanceof com.google.firebase.Timestamp
+                        && ((com.google.firebase.Timestamp) expiresAt).compareTo(now) > 0) {
+                    popularVideoList.add(video);
+                }
             }
         }
-
-        if (popularVideoList.isEmpty()) {
-            int sliderCount = Math.min(fullVideoList.size(), 5);
-            for (int i = 0; i < sliderCount; i++) {
-                popularVideoList.add(fullVideoList.get(i));
-            }
+        if (layoutPopularSlider != null) {
+            layoutPopularSlider.setVisibility(isAllViewMode || popularVideoList.isEmpty() ? View.GONE : View.VISIBLE);
         }
-
         if (popularVideoAdapter != null) {
             popularVideoAdapter.updateList(popularVideoList);
         }
@@ -647,7 +688,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void openPlayerForVideo(Video video) {
         if (video == null) return;
-        MovieDetailBottomSheetDialog detailDialog = new MovieDetailBottomSheetDialog(video);
+        MovieDetailBottomSheetDialog detailDialog = MovieDetailBottomSheetDialog.newInstance(video, false);
         detailDialog.show(getSupportFragmentManager(), "MovieDetailBottomSheetDialog");
     }
 
@@ -745,18 +786,20 @@ public class MainActivity extends AppCompatActivity {
         });
 
         btnClearSearch.setOnClickListener(v -> etSearchQuery.setText(""));
+        findViewById(R.id.btnPremium).setOnClickListener(v ->
+                startActivity(new android.content.Intent(this, PremiumActivity.class)));
 
         btnToggleAdmin.setContentDescription("Tài khoản");
         btnToggleAdmin.setOnClickListener(v -> {
             com.google.firebase.auth.FirebaseUser user = com.google.firebase.auth.FirebaseAuth.getInstance().getCurrentUser();
             if (user == null) { startActivity(new android.content.Intent(this, LoginActivity.class)); return; }
-            String[] actions = new String[]{"Thư viện của tôi", isAdminMode ? "Tắt quản trị" : "Mở quản trị", "Hồ sơ và mật khẩu", "Đăng xuất", "Thống kê quản trị", "Premium · gói tháng/năm"};
+            String[] actions = new String[]{"Gói Premium của tôi", "Thư viện của tôi", isAdminMode ? "Tắt quản trị" : "Mở quản trị", "Hồ sơ và mật khẩu", "Đăng xuất", "Thống kê quản trị"};
             CinemaDialogs.menu(this,user.getEmail(),actions,which -> {
-                if (which == 0) startActivity(new android.content.Intent(this, LibraryActivity.class));
-                else if (which == 1) { if(isAdminMode)setAccountAdminMode(false);else verifyAdminAccess(); }
-                else if (which == 2) CinemaDialogs.account(this);
-                else if (which == 4) { verifyAdminAccess(); }
-                else if (which == 5) startActivity(new android.content.Intent(this,PremiumActivity.class));
+                if (which == 0) startActivity(new android.content.Intent(this, PremiumActivity.class));
+                else if (which == 1) startActivity(new android.content.Intent(this, LibraryActivity.class));
+                else if (which == 2) { if(isAdminMode)setAccountAdminMode(false);else verifyAdminAccess(); }
+                else if (which == 3) CinemaDialogs.account(this);
+                else if (which == 5) { verifyAdminAccess(); }
                 else SessionNavigation.confirmLogout(this);
             });
         });
@@ -769,7 +812,7 @@ public class MainActivity extends AppCompatActivity {
 
         for (Video video : fullVideoList) {
             boolean matchText = lowerCaseQuery.isEmpty()
-                    || CatalogSearch.matches(lowerCaseQuery,video.getTitle(),video.getDescription());
+                    || CatalogSearch.matches(lowerCaseQuery,video.getTitle(),video.getDescription(),video.getGenresString());
 
             if (!matchText) continue;
 
@@ -798,10 +841,17 @@ public class MainActivity extends AppCompatActivity {
             }
         }
 
+        top10MonthList.clear();
+        top10MonthList.addAll(currentFilteredList.subList(0, Math.min(10, currentFilteredList.size())));
+        if (top10MonthAdapter != null) top10MonthAdapter.notifyDataSetChanged();
+        updatePopularSliderList();
         applyViewMode();
     }
 
     protected void showAddEditVideoDialog(Video videoToEdit) {
+        final AdminDraft restored = restoringDraft;
+        restoringDraft = null;
+        final String editorId = videoToEdit == null ? java.util.UUID.randomUUID().toString() : videoToEdit.getId();
         android.content.Context editorContext = new android.view.ContextThemeWrapper(this, R.style.Theme_Cinema_AdminForm);
         View dialogView = LayoutInflater.from(editorContext).inflate(R.layout.admin_video_editor, null);
         AdminFormDialog editDialog = new AdminFormDialog(this, videoToEdit == null ? "Thêm phim mới" : "Chỉnh sửa phim",
@@ -849,8 +899,8 @@ public class MainActivity extends AppCompatActivity {
         List<SubtitleOption> tempSubtitleTracks = new ArrayList<>();
         List<Episode> tempEpisodes = new ArrayList<>();
 
-        boolean isEditMode = (videoToEdit != null);
-        if (isEditMode) {
+        boolean isEditMode = videoToEdit != null && (restored == null || restored.editing);
+        if (videoToEdit != null) {
             etTitle.setText(videoToEdit.getTitle());
             etDescription.setText(videoToEdit.getDescription());
             if (etYear != null) etYear.setText(videoToEdit.getReleaseYear());
@@ -862,7 +912,7 @@ public class MainActivity extends AppCompatActivity {
             }
 
             cbIsPopular.setChecked(videoToEdit.isPopular());
-            etVideoUrl.setText(videoToEdit.getVideoUrl());
+            etVideoUrl.setText(videoToEdit.getTrailerUrl());
             etThumbnailUrl.setText(videoToEdit.getThumbnailUrl());
 
             if (videoToEdit.getGenres() != null) tempSelectedGenres.addAll(videoToEdit.getGenres());
@@ -926,6 +976,31 @@ public class MainActivity extends AppCompatActivity {
         });
 
         editDialog.show();
+        movieEditor = editDialog;
+        draftCapture = () -> {
+            AdminDraft draft = new AdminDraft(); draft.editing = isEditMode;
+            Video movie = new Video(editorId, etTitle.getText().toString(), etDescription.getText().toString(),
+                    etThumbnailUrl.getText().toString(), etVideoUrl.getText().toString(), cbIsPopular.isChecked(),
+                    new ArrayList<>(tempSelectedGenres), videoToEdit == null ? "" : videoToEdit.getSubtitleUrl(),
+                    videoToEdit == null ? "vi" : videoToEdit.getSubtitleLanguage());
+            movie.setSchemaVersion(2); movie.setCreatedAt(videoToEdit == null ? null : videoToEdit.getCreatedAt());
+            movie.setReleaseYear(etYear.getText().toString()); movie.setReleaseMonth(etMonth.getText().toString());
+            movie.setVideoType(rbTypeTrailer.isChecked() ? Video.TYPE_TRAILER : Video.TYPE_STANDARD);
+            movie.setTitleColor(titleStyle.startColor()); movie.setTitleGradientEnd(titleStyle.endColor());
+            movie.setPremium(cbPremium.isChecked()); movie.setEpisodes(new ArrayList<>(tempEpisodes));
+            movie.setAudioTracks(new ArrayList<>(tempAudioTracks)); movie.setSubtitleTracks(new ArrayList<>(tempSubtitleTracks));
+            draft.movie = movie; return draft;
+        };
+        editDialog.onClose(() -> {
+            if (editDialog.isSaving()) persistAdminDraft(); else AdminDraft.clear(this);
+            draftCapture = null; movieEditor = null;
+        });
+        if (restored != null && restored.episode != null) {
+            Episode original = null;
+            for (Episode ep : tempEpisodes) if (restored.originalNumber != null && ep.getEpisodeNumber() == restored.originalNumber) original = ep;
+            restoredEpisode = restored.episode;
+            showAddEditEpisodeDialog(original, tempEpisodes, () -> updateEpisodesSummaryText(tvEpisodesSummary, tempEpisodes));
+        }
         editDialog.onSave(v -> {
             if(!canEditCatalog()){Toast.makeText(this,"Chưa xác minh được quyền quản trị. Đóng form và làm mới panel.",Toast.LENGTH_LONG).show();return;}
             String title = etTitle.getText().toString().trim();
@@ -953,10 +1028,13 @@ public class MainActivity extends AppCompatActivity {
             }
             if (!titleStyle.validate()) return;
 
-            Video videoTarget = new Video(isEditMode ? videoToEdit.getId() : java.util.UUID.randomUUID().toString(),
+            Video videoTarget = new Video(editorId,
                     title, description, thumbnailUrl, videoUrl, isPopular, new ArrayList<>(tempSelectedGenres),
                     isEditMode ? videoToEdit.getSubtitleUrl() : "", isEditMode ? videoToEdit.getSubtitleLanguage() : "vi");
             videoTarget.setReleaseYear(year);
+            videoTarget.setSchemaVersion(2);
+            videoTarget.setCreatedAt(videoToEdit == null ? null : videoToEdit.getCreatedAt());
+            videoTarget.setUpdatedAt(null);
             videoTarget.setReleaseMonth(month);
             videoTarget.setVideoType(type);
             videoTarget.setAudioTracks(new ArrayList<>(tempAudioTracks));
@@ -968,10 +1046,13 @@ public class MainActivity extends AppCompatActivity {
             videoTarget.setTitleGradientEnd(titleStyle.endColor());
             if (db != null) {
                 editDialog.setBusy(true);
-                db.collection("videos").document(videoTarget.getId()).set(videoTarget)
+                saveCatalogVideo(videoTarget)
                         .addOnSuccessListener(aVoid -> {
                             if (isFinishing() || isDestroyed()) return;
                             editDialog.dismiss();
+                            if (movieEditor == null || movieEditor == editDialog) {
+                                AdminDraft.clear(this); draftCapture = null; movieEditor = null;
+                            }
                             Toast.makeText(this, "Đã lưu phim lên Firebase", Toast.LENGTH_SHORT).show();
                             onCatalogChanged();
                             if (!(this instanceof AdminPanelActivity)) loadVideosFromFirebase();
@@ -979,12 +1060,48 @@ public class MainActivity extends AppCompatActivity {
                         .addOnFailureListener(e -> {
                             if (isFinishing() || isDestroyed()) return;
                             editDialog.setBusy(false);
-                            Toast.makeText(this,"Chưa lưu được. Nội dung vẫn ở đây để bạn thử lại. Kiểm tra kết nối và quyền Firebase.",Toast.LENGTH_LONG).show();
+                            String message = e instanceof PopularLimitException
+                                    ? "Đã ghim 10 phim. Bỏ ghim một phim trước khi thêm."
+                                    : "Chưa lưu được. Nội dung vẫn ở đây để bạn thử lại. Kiểm tra kết nối và quyền Firebase.";
+                            Toast.makeText(this, message, Toast.LENGTH_LONG).show();
                         });
             }
         });
 
 
+    }
+
+    private static final class PopularLimitException extends IllegalStateException {}
+
+    private com.google.android.gms.tasks.Task<Void> saveCatalogVideo(Video video) {
+        var collection = db.collection("videos");
+        if (!video.isPopular()) {
+            return collection.document(video.getId()).set(video);
+        }
+        return collection.where(Filter.or(Filter.equalTo("isPopular", true), Filter.equalTo("popular", true))).limit(POPULAR_LIMIT)
+                .get(com.google.firebase.firestore.Source.SERVER).onSuccessTask(pins -> {
+                    boolean alreadyPinned = pins.getDocuments().stream().anyMatch(doc -> doc.getId().equals(video.getId()));
+                    if (alreadyPinned) return collection.document(video.getId()).set(video);
+                    if (pins.size() == POPULAR_LIMIT) {
+                        return com.google.android.gms.tasks.Tasks.forException(new PopularLimitException());
+                    }
+                    var shelf = db.document("popular/current");
+                    int remaining = POPULAR_LIMIT - pins.size() - 1;
+                    return db.runTransaction(tx -> {
+                        Object items = tx.get(shelf).get("items");
+                        if (items instanceof List<?>) {
+                            List<?> active = (List<?>) items;
+                            List<Object> retained = new ArrayList<>();
+                            for (Object item : active) {
+                                if (retained.size() >= remaining) break;
+                                if (item instanceof Map<?, ?> && !video.getId().equals(((Map<?, ?>) item).get("videoId"))) retained.add(item);
+                            }
+                            if (retained.size() < active.size()) tx.update(shelf, "items", retained);
+                        }
+                        tx.set(collection.document(video.getId()), video);
+                        return null;
+                    });
+                });
     }
 
     private void updateSelectedGenresText(TextView tv, List<String> list) {
@@ -1228,6 +1345,15 @@ public class MainActivity extends AppCompatActivity {
 
         updateAudioTracksSummaryText(tvEpAudioSummary, epAudioTracks);
         updateSubtitlesSummaryText(tvEpSubSummary, epSubtitleTracks);
+        if (restoredEpisode != null) {
+            etNumber.setText(String.valueOf(restoredEpisode.getEpisodeNumber()));
+            etTitle.setText(restoredEpisode.getTitle()); etUrl.setText(restoredEpisode.getVideoUrl());
+            epAudioTracks.clear(); epAudioTracks.addAll(restoredEpisode.getAudioTracks());
+            epSubtitleTracks.clear(); epSubtitleTracks.addAll(restoredEpisode.getSubtitleTracks());
+            restoredEpisode = null;
+            updateAudioTracksSummaryText(tvEpAudioSummary, epAudioTracks);
+            updateSubtitlesSummaryText(tvEpSubSummary, epSubtitleTracks);
+        }
 
         btnManageEpAudio.setOnClickListener(v -> showAdminManageAudioTracksDialog(tvEpAudioSummary, epAudioTracks));
         btnManageEpSub.setOnClickListener(v -> showAdminManageSubtitlesDialog(tvEpSubSummary, epSubtitleTracks));
@@ -1237,8 +1363,16 @@ public class MainActivity extends AppCompatActivity {
         AdminFormDialog episodeDialog = new AdminFormDialog(this, epToEdit == null ? "Thêm tập phim" : "Chỉnh sửa tập phim",
                 "Lưu tập vào bản nháp. Bấm Lưu phim ở màn hình trước để đồng bộ Firebase.", scroll, "Lưu tập phim");
         episodeDialog.confirmDiscard();
-        episodeDialog.onClose(onUpdated);
+        episodeDialog.onClose(() -> { episodeCapture = null; episodeEditor = null; if (onUpdated != null) onUpdated.run(); });
         episodeDialog.show();
+        episodeEditor = episodeDialog;
+        draftEpisodeNumber = epToEdit == null ? null : epToEdit.getEpisodeNumber();
+        episodeCapture = () -> {
+            int number; try { number = Integer.parseInt(etNumber.getText().toString()); } catch (NumberFormatException e) { number = 0; }
+            Episode ep = new Episode(number, etTitle.getText().toString(), etUrl.getText().toString());
+            ep.setAudioTracks(new ArrayList<>(epAudioTracks)); ep.setSubtitleTracks(new ArrayList<>(epSubtitleTracks));
+            return ep;
+        };
         episodeDialog.onSave(v -> {
             String numStr = etNumber.getText().toString().trim();
             String title = etTitle.getText().toString().trim();
@@ -1280,6 +1414,7 @@ public class MainActivity extends AppCompatActivity {
             }
 
             episodeDialog.dismiss();
+            episodeCapture = null; episodeEditor = null;
             if (onUpdated != null) onUpdated.run();
         });
 
@@ -1578,6 +1713,20 @@ public class MainActivity extends AppCompatActivity {
         if(intent.getBooleanExtra("open_catalog",false)||intent.getBooleanExtra("open_search",false)){isAllViewMode=true;currentPage=1;applyViewMode();}
         if(intent.getBooleanExtra("open_search",false)){cardSearch.setVisibility(View.VISIBLE);etSearchQuery.requestFocus();}
         CinemaNavigation.select(findViewById(R.id.main),isAllViewMode?1:0);
+        String movieId = intent.getStringExtra(MovieComments.OPEN_MOVIE);
+        if (movieId != null && db != null) {
+            intent.removeExtra(MovieComments.OPEN_MOVIE);
+            db.collection("videos").document(movieId).get().addOnSuccessListener(doc -> {
+                if (isFinishing() || isDestroyed() || getSupportFragmentManager().isStateSaved()) return;
+                Video movie = doc.toObject(Video.class);
+                if (movie == null) {
+                    Toast.makeText(this, "Phim không còn trong danh mục.", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                movie.setId(doc.getId());
+                MovieDetailBottomSheetDialog.newInstance(movie, true).show(getSupportFragmentManager(), "movie_detail");
+            }).addOnFailureListener(error -> Toast.makeText(this, "Chưa mở lại được phim.", Toast.LENGTH_SHORT).show());
+        }
     }
     private void verifyAdminAccess(){
         com.google.firebase.auth.FirebaseUser user=com.google.firebase.auth.FirebaseAuth.getInstance().getCurrentUser();
@@ -1606,26 +1755,39 @@ public class MainActivity extends AppCompatActivity {
         com.google.firebase.firestore.DocumentReference ref = db.collection("users").document(user.getUid());
         ref.get(com.google.firebase.firestore.Source.SERVER).addOnSuccessListener(doc -> {
             if(isFinishing()) return;
-            if(doc.exists()) { canAdmin = "admin".equals(doc.getString("role")); setAccountAdminMode(isAdminMode); }
+            if(doc.exists()) { ProfileSync.save(user); canAdmin = "admin".equals(doc.getString("role")); setAccountAdminMode(isAdminMode); }
             else {
-                Map<String,Object> data = new HashMap<>(); data.put("email", user.getEmail()); data.put("role", "user");
-                data.put("createdAt", com.google.firebase.firestore.FieldValue.serverTimestamp());
-                ref.set(data).addOnFailureListener(e -> Toast.makeText(this,"Chưa lưu được hồ sơ. Kiểm tra Firestore Rules.",Toast.LENGTH_LONG).show());
+                ProfileSync.save(user).addOnFailureListener(e -> Toast.makeText(this,"Chưa lưu được hồ sơ. Kiểm tra Firestore Rules.",Toast.LENGTH_LONG).show());
             }
         }).addOnFailureListener(e -> {canAdmin=false;setAccountAdminMode(false);});
     }
     @Override
     protected void onResume() {
         super.onResume();
+        draftHandler.removeCallbacks(draftTick); draftHandler.postDelayed(draftTick, 2000);
         CinemaNavigation.select(findViewById(R.id.main),isAllViewMode?1:0);
         refreshAccount();
-        if(!(this instanceof AdminPanelActivity))loadVideosFromFirebase();
+        if (!(this instanceof AdminPanelActivity)) {
+            loadVideosFromFirebase();
+            if (db != null) db.document("popular/current").get().addOnSuccessListener(snapshot -> {
+                if (isFinishing() || isDestroyed()) return;
+                automaticPopular = snapshot;
+                updatePopularSliderList();
+            });
+        }
         sliderHandler.postDelayed(sliderRunnable, 12000);
     }
 
     @Override
     protected void onPause() {
+        persistAdminDraft(); draftHandler.removeCallbacks(draftTick);
         super.onPause();
         sliderHandler.removeCallbacks(sliderRunnable);
+    }
+    @Override protected void onDestroy() {
+        draftHandler.removeCallbacks(draftTick);
+        if (episodeEditor != null) episodeEditor.dismiss();
+        if (movieEditor != null) movieEditor.dismiss();
+        super.onDestroy();
     }
 }

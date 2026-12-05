@@ -30,6 +30,7 @@
                 android:layout_height="wrap_content"
                 android:layout_alignParentStart="true"
                 android:layout_centerVertical="true"
+                android:layout_toStartOf="@id/btnPremium"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
@@ -43,12 +44,35 @@
                     android:id="@+id/tvHeaderTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:ellipsize="end"
                     android:letterSpacing="0.05"
+                    android:maxLines="1"
                     android:text="PGCK2 CINEMA"
                     android:textColor="@android:color/white"
                     android:textSize="20sp"
                     android:textStyle="bold" />
             </LinearLayout>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnPremium"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
+                android:layout_centerVertical="true"
+                android:layout_marginStart="6dp"
+                android:layout_marginEnd="4dp"
+                android:layout_toStartOf="@id/btnToggleSearch"
+                android:insetTop="6dp"
+                android:insetBottom="6dp"
+                android:minWidth="0dp"
+                android:paddingHorizontal="10dp"
+                android:text="Premium"
+                android:textAllCaps="false"
+                android:textColor="#FFD698"
+                android:textSize="12sp"
+                app:backgroundTint="#302216"
+                app:cornerRadius="18dp"
+                app:strokeColor="#9E7744" />
 
             <!-- Tài khoản và quyền quản trị -->
             <ImageButton

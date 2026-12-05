@@ -5,6 +5,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
 
     <application
+        android:name=".MyApplication"
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
@@ -32,7 +33,7 @@
         <activity android:name=".ForgotPasswordActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".AdminStatsActivity" android:exported="false" />
         <activity android:name=".PremiumOrdersActivity" android:exported="false" />
-        <activity android:name=".PremiumActivity" android:exported="true">
+        <activity android:name=".PremiumActivity" android:exported="true" android:launchMode="singleTop">
             <intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="pcgkcinema" android:host="premium" android:pathPrefix="/order/"/></intent-filter>
         </activity>
         <activity android:name=".AdminPanelActivity" android:exported="false" />

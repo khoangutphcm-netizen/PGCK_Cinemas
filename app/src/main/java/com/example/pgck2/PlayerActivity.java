@@ -133,6 +133,8 @@ public class PlayerActivity extends AppCompatActivity {
     private Episode viewerEpisode;
     private boolean viewerActive=false, resumeChecked=false, nextShown=false, resumePending=false;
     private long webPosition=0, webDuration=0, webResume=-1;
+    private int webPlaybackGeneration;
+    private boolean webSamplePending;
     private final android.os.Handler viewerHandler=new android.os.Handler(android.os.Looper.getMainLooper());
     private android.os.CountDownTimer nextTimer;
     private androidx.appcompat.app.AlertDialog nextDialog;
@@ -143,9 +145,20 @@ public class PlayerActivity extends AppCompatActivity {
         if(wasWatching&&watching&&lastViewTick>0)watchedMillis+=Math.min(10000,now-lastViewTick);
         lastViewTick=now;wasWatching=watching;
         if(watchedMillis<30000||viewRecorded||viewPending||viewerVideo==null||viewerEpisode==null||com.google.firebase.auth.FirebaseAuth.getInstance().getCurrentUser()==null)return;
-        viewPending=true;MovieEngagement.view(viewerVideo).addOnCompleteListener(t->{viewPending=false;viewRecorded=t.isSuccessful();if(!t.isSuccessful())showHistoryError();});
+        viewPending=true;MovieEngagement.view(viewerVideo).addOnCompleteListener(t->{viewPending=false;viewRecorded=t.isSuccessful();if(!t.isSuccessful())android.util.Log.w("PlayerActivity", "Could not record view", t.getException());});
     }
-    private final Runnable viewerTick=new Runnable(){public void run(){trackView();long now=android.os.SystemClock.elapsedRealtime();if(now-lastHistoryTick>=10000){lastHistoryTick=now;saveViewerProgress();}if(viewerActive)viewerHandler.postDelayed(this,1000);}};
+    private final Runnable viewerTick = new Runnable() {
+        @Override public void run() {
+            sampleWebPlayback();
+            trackView();
+            long now = android.os.SystemClock.elapsedRealtime();
+            if (now - lastHistoryTick >= 10000) {
+                lastHistoryTick = now;
+                saveViewerProgress();
+            }
+            if (viewerActive) viewerHandler.postDelayed(this, 1000);
+        }
+    };
     private long resumePosition = 0;
     private boolean resumePlayWhenReady = true;
     private float resumeVolume = 1f;
@@ -268,7 +281,7 @@ public class PlayerActivity extends AppCompatActivity {
         setupViewerNavigation();
         setupControlListeners();
         if(viewerEpisode==null){playbackAuthorized=true;setupPlayer();}
-        else PremiumAccess.check(this,viewerVideo,()->{if(isFinishing())return;playbackAuthorized=true;setupPlayer();restoreViewerProgress();});
+        else PremiumAccess.check(this,viewerVideo,viewerEpisode,()->{if(isFinishing())return;playbackAuthorized=true;setupPlayer();restoreViewerProgress();});
 
         IntentFilter filter = new IntentFilter(ACTION_MEDIA_CONTROL);
         ContextCompat.registerReceiver(this, broadcastReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED);
@@ -1309,16 +1322,42 @@ public class PlayerActivity extends AppCompatActivity {
     private void saveViewerProgress(){
         if(resumePending||viewerVideo==null||viewerEpisode==null)return;
         if(player!=null) ViewerLibrary.save(viewerVideo,viewerEpisode,player.getCurrentPosition(),player.getDuration()).addOnFailureListener(e->showHistoryError());
-        else if(isWebViewMode && wvYouTubePlayer!=null){
-            if(!viewerActive){ViewerLibrary.save(viewerVideo,viewerEpisode,webPosition,webDuration).addOnFailureListener(e->showHistoryError());return;}
-            wvYouTubePlayer.evaluateJavascript("(function(){try{var p=window.player,v=document.querySelector('video');if(p&&p.getDuration)return [p.getCurrentTime(),p.getDuration(),p.getPlayerState()==0,p.getPlayerState()==1];if(v)return [v.currentTime,v.duration,v.ended,!v.paused&&!v.ended];}catch(e){}return null;})()", result->{
-                if(isFinishing())return;
-                try{org.json.JSONArray data=new org.json.JSONArray(result);webWatching=data.optBoolean(3);updatePipParams();webPosition=(long)(data.getDouble(0)*1000);webDuration=(long)(data.getDouble(1)*1000);
-                    if(webResume>=0){long target=webResume;webResume=-1;wvYouTubePlayer.evaluateJavascript("(function(){var p=window.player,v=document.querySelector('video');if(p&&p.seekTo)p.seekTo("+(target/1000.0)+",true);else if(v)v.currentTime="+(target/1000.0)+";})()",null);return;}
-                    ViewerLibrary.save(viewerVideo,viewerEpisode,webPosition,webDuration).addOnFailureListener(e->showHistoryError());if(data.getBoolean(2))offerNextEpisode();
-                }catch(Exception ignored){}
-            });
+        else if (isWebViewMode && webResume < 0) {
+            ViewerLibrary.save(viewerVideo, viewerEpisode, webPosition, webDuration)
+                    .addOnFailureListener(e -> showHistoryError());
         }
+    }
+
+    private void sampleWebPlayback() {
+        if (!isWebViewMode || wvYouTubePlayer == null || webSamplePending) return;
+        int generation = webPlaybackGeneration;
+        webSamplePending = true;
+        wvYouTubePlayer.evaluateJavascript("(function(){try{var p=window.player,v=document.querySelector('video');if(p&&p.getDuration)return [p.getCurrentTime(),p.getDuration(),p.getPlayerState()==0,p.getPlayerState()==1];if(v)return [v.currentTime,v.duration,v.ended,!v.paused&&!v.ended];}catch(e){}return null;})()", result -> {
+            if (generation != webPlaybackGeneration || !viewerActive || isFinishing()) return;
+            webSamplePending = false;
+            try {
+                org.json.JSONArray data = new org.json.JSONArray(result);
+                boolean playing = data.optBoolean(3);
+                if (playing != webWatching) {
+                    webWatching = playing;
+                    updatePipParams();
+                }
+                long duration = (long) (data.getDouble(1) * 1000);
+                if (duration <= 0 || resumePending) return;
+                if (webResume >= 0) {
+                    double seconds = webResume / 1000.0;
+                    webResume = -1;
+                    webPosition = 0;
+                    wvYouTubePlayer.evaluateJavascript("(function(){var p=window.player,v=document.querySelector('video');if(p&&p.seekTo)p.seekTo(" + seconds + ",true);else if(v)v.currentTime=" + seconds + ";})()", null);
+                    return;
+                }
+                webPosition = (long) (data.getDouble(0) * 1000);
+                webDuration = duration;
+                if (data.optBoolean(2)) offerNextEpisode();
+            } catch (org.json.JSONException ignored) {
+                // The page has not exposed a player yet.
+            }
+        });
     }
     private void restoreViewerProgress(){
         if(!playbackAuthorized)return;
@@ -1396,11 +1435,13 @@ public class PlayerActivity extends AppCompatActivity {
     @Override
     protected void onStop() {
         saveViewerProgress(); viewerActive=false; webWatching=false; viewerHandler.removeCallbacks(viewerTick);
+        webPlaybackGeneration++;
+        webSamplePending = false;
         if(nextTimer!=null)nextTimer.cancel(); if(nextDialog!=null)nextDialog.dismiss(); nextShown=false;
         super.onStop();
         // PiP remains started while visible; onStop means playback is no longer visible.
         if (isWebViewMode && wvYouTubePlayer != null) {
-            wvYouTubePlayer.evaluateJavascript("if(window.player&&player.pauseVideo)player.pauseVideo();", null);
+            wvYouTubePlayer.evaluateJavascript("if(window.player&&player.pauseVideo)player.pauseVideo();else{var v=document.querySelector('video');if(v)v.pause();}", null);
             wvYouTubePlayer.onPause();
         } else {
             releasePlayer();

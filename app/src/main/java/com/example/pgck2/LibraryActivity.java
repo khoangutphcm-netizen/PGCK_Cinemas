@@ -84,7 +84,7 @@ public class LibraryActivity extends AppCompatActivity {
     private void openMovie(Video movie,DocumentSnapshot history,boolean resume){
         FirebaseFirestore.getInstance().collection("videos").document(movie.getId()).get().addOnSuccessListener(current->{if(isFinishing())return;if(!current.exists()){Toast.makeText(this,"Phim đã được gỡ khỏi danh mục.",Toast.LENGTH_LONG).show();return;}Video latest=current.toObject(Video.class);if(latest==null)return;latest.setId(movie.getId());
             if(resume){Long number=history.getLong("episodeNumber");for(Episode ep:latest.getEpisodes())if(number!=null&&ep.getEpisodeNumber()==number){startActivity(PlaybackIntents.episode(this,latest,ep));return;}}
-            new MovieDetailBottomSheetDialog(latest).show(getSupportFragmentManager(),"detail");
+            MovieDetailBottomSheetDialog.newInstance(latest, false).show(getSupportFragmentManager(),"detail");
         }).addOnFailureListener(e->Toast.makeText(this,"Không mở được phim. Vui lòng thử lại.",Toast.LENGTH_SHORT).show());
     }
 }

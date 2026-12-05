@@ -11,6 +11,21 @@ import java.util.UUID;
  * Luồng lồng tiếng (Audio Dubs) và Phụ đề rời (Subtitles CC).
  */
 public class Video implements java.io.Serializable {
+    private int schemaVersion;
+    private java.util.Date createdAt, updatedAt;
+    public int getSchemaVersion() { return schemaVersion; }
+    public void setSchemaVersion(int value) { schemaVersion = value; }
+    @com.google.firebase.firestore.ServerTimestamp public java.util.Date getCreatedAt() { return createdAt; }
+    public void setCreatedAt(java.util.Date value) { createdAt = value; }
+    @com.google.firebase.firestore.ServerTimestamp public java.util.Date getUpdatedAt() { return updatedAt; }
+    public void setUpdatedAt(java.util.Date value) { updatedAt = value; }
+    @com.google.firebase.firestore.Exclude public boolean isLegacyMovie() {
+        return schemaVersion < 2 && !isTrailer() && (episodes == null || episodes.isEmpty())
+                && videoUrl != null && !videoUrl.trim().isEmpty();
+    }
+    @com.google.firebase.firestore.Exclude public String getTrailerUrl() {
+        return isLegacyMovie() ? "" : getVideoUrl();
+    }
     private boolean premium;
     public boolean isPremium(){return premium;}
     public void setPremium(boolean premium){this.premium=premium;}
@@ -212,6 +227,14 @@ public class Video implements java.io.Serializable {
     }
 
     public List<Episode> getEpisodes() {
+        if (isLegacyMovie()) {
+            Episode first = new Episode(1, "Tập 1", videoUrl);
+            first.setAudioTracks(new ArrayList<>(getAudioTracks()));
+            first.setSubtitleTracks(new ArrayList<>(getSubtitleTracks()));
+            if (first.getSubtitleTracks().isEmpty() && !getSubtitleUrl().isEmpty())
+                first.getSubtitleTracks().add(new SubtitleOption("Phụ đề", getSubtitleLanguage(), getSubtitleUrl()));
+            return new ArrayList<>(java.util.Collections.singletonList(first));
+        }
         if (episodes == null) {
             episodes = new ArrayList<>();
         }
