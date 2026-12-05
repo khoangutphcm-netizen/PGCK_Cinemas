@@ -17,5 +17,9 @@ app.post("/stripeSandboxWebhook", express.raw({type: "application/json", limit: 
     return Promise.resolve(stripeSandboxWebhook(req, res)).catch(next);
 });
 
-const port = Number(process.env.PORT || 3000);
-app.listen(port, "0.0.0.0", () => console.log(`PCGK Stripe Sandbox listening on port ${port}`));
+module.exports = app;
+
+if (require.main === module && !process.env.VERCEL) {
+    const port = Number(process.env.PORT || 3000);
+    app.listen(port, "0.0.0.0", () => console.log(`PCGK Stripe Sandbox listening on port ${port}`));
+}

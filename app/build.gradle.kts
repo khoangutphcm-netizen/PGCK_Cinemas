@@ -17,8 +17,8 @@ android {
         versionCode = 1
         versionName = "1.0"
         val stripeBackendUrl = providers.gradleProperty("stripeBackendUrl").orElse("").get()
-        require(stripeBackendUrl.isEmpty() || stripeBackendUrl.matches(Regex("https://[A-Za-z0-9-]+[.]onrender[.]com/?"))) {
-            "stripeBackendUrl must be an HTTPS origin on onrender.com"
+        require(stripeBackendUrl.isEmpty() || stripeBackendUrl.matches(Regex("https://[A-Za-z0-9-]+[.](onrender[.]com|vercel[.]app)/?"))) {
+            "stripeBackendUrl must be an HTTPS origin on onrender.com or vercel.app"
         }
         resValue("string", "stripe_backend_url", stripeBackendUrl.trimEnd('/'))
         val stripeMonthLink = providers.gradleProperty("stripeSandboxMonthLink").orElse("").get().trim()

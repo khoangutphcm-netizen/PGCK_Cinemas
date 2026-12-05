@@ -1,12 +1,13 @@
 const {onRequest} = require("firebase-functions/v2/https");
 const {defineSecret, defineString} = require("firebase-functions/params");
-const {initializeApp} = require("firebase-admin/app");
+const {cert, initializeApp} = require("firebase-admin/app");
 const {getAuth} = require("firebase-admin/auth");
 const {getFirestore, FieldValue, Timestamp} = require("firebase-admin/firestore");
 const Stripe = require("stripe");
 const {randomUUID} = require("node:crypto");
 
-initializeApp();
+const credentialJson = process.env.FIREBASE_ADMIN_JSON;
+initializeApp(credentialJson ? {credential: cert(JSON.parse(credentialJson))} : undefined);
 const db = getFirestore();
 const key = defineSecret("STRIPE_SANDBOX_KEY");
 const webhookSecret = defineSecret("STRIPE_SANDBOX_WEBHOOK_SECRET");
@@ -22,6 +23,9 @@ function stripeClient() {
 function checkoutReturnUrl() {
     if (process.env.FUNCTIONS_EMULATOR === "true") {
         return "http://10.0.2.2:5001/demo-pcgk-cinema/us-central1/stripeSandboxReturn";
+    }
+    if (process.env.VERCEL === "1") {
+        return "https://videoapp-7b327.web.app/stripe-return.html";
     }
     if (process.env.RENDER_EXTERNAL_URL) {
         const url = new URL("/stripeSandboxReturn", process.env.RENDER_EXTERNAL_URL);
