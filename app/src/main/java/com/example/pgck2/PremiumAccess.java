@@ -28,7 +28,8 @@ final class PremiumAccess {
               .setOnCancelListener(d -> activity.finish()).show();
           return;
         }
-        if (!Boolean.TRUE.equals(doc.getBoolean("premium"))) { allowed.run(); return; }
+        video.setPremium(Boolean.TRUE.equals(doc.getBoolean("premium")));
+        if (!video.isPremium()) { allowed.run(); return; }
         com.google.firebase.auth.FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
         if (user == null) { offerPlan(activity, video, episode, "Đăng nhập để chọn gói và tiếp tục xem."); return; }
         db.collection("users").document(user.getUid()).get(Source.SERVER).addOnSuccessListener(profile -> {

@@ -1,4 +1,7 @@
 const express = require("express");
+const {timingSafeEqual} = require("node:crypto");
+const {getFirestore} = require("firebase-admin/firestore");
+const {refreshPopular} = require("./refresh-popular");
 const {
     stripeSandboxCheckout, stripeSandboxCancel, stripeSandboxReturn, stripeSandboxWebhook
 } = require("./index");
@@ -6,6 +9,24 @@ const {
 const app = express();
 app.disable("x-powered-by");
 app.get("/healthz", (_req, res) => res.send("PCGK Cinema Stripe Sandbox"));
+
+app.get("/cron/popular", async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    const secret = process.env.CRON_SECRET;
+    if (!secret) return res.sendStatus(503);
+    const expected = Buffer.from(`Bearer ${secret}`);
+    const actual = Buffer.from(req.get("authorization") || "");
+    if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) {
+        return res.sendStatus(401);
+    }
+    try {
+        const result = await refreshPopular(getFirestore());
+        return res.json({ok: true, ...result});
+    } catch (error) {
+        console.error("Could not refresh the popular catalog", error);
+        return res.sendStatus(500);
+    }
+});
 
 const json = express.json({limit: "32kb"});
 app.post("/stripeSandboxCheckout", json, stripeSandboxCheckout);

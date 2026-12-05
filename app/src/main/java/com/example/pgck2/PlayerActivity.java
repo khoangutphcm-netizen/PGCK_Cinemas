@@ -280,8 +280,11 @@ public class PlayerActivity extends AppCompatActivity {
         viewerEpisode=(Episode)getIntent().getSerializableExtra("viewer_episode");
         setupViewerNavigation();
         setupControlListeners();
-        if(viewerEpisode==null){playbackAuthorized=true;setupPlayer();}
-        else PremiumAccess.check(this,viewerVideo,viewerEpisode,()->{if(isFinishing())return;playbackAuthorized=true;setupPlayer();restoreViewerProgress();});
+        if (viewerEpisode == null) {
+            beginPlayback();
+        } else {
+            PremiumAccess.check(this, viewerVideo, viewerEpisode, this::beginPlayback);
+        }
 
         IntentFilter filter = new IntentFilter(ACTION_MEDIA_CONTROL);
         ContextCompat.registerReceiver(this, broadcastReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED);
@@ -330,6 +333,7 @@ public class PlayerActivity extends AppCompatActivity {
         findViewById(R.id.btnWebFullscreen).setOnClickListener(v -> toggleFullscreenMode());
 
         if (btnDownloadVideo != null) {
+            btnDownloadVideo.setVisibility(View.GONE);
             btnDownloadVideo.setOnClickListener(v -> downloadVideo());
         }
 
@@ -490,8 +494,18 @@ public class PlayerActivity extends AppCompatActivity {
         btnVolume.setAlpha(muted ? 0.4f : 1.0f);
     }
 
+    private void beginPlayback() {
+        if (isFinishing() || isDestroyed()) return;
+        playbackAuthorized = true;
+        if (btnDownloadVideo != null) {
+            btnDownloadVideo.setVisibility(viewerVideo != null && viewerVideo.isPremium() ? View.GONE : View.VISIBLE);
+        }
+        setupPlayer();
+        if (viewerEpisode != null) restoreViewerProgress();
+    }
+
     private void downloadVideo() {
-        if(!playbackAuthorized)return;
+        if (!playbackAuthorized || (viewerVideo != null && viewerVideo.isPremium())) return;
         if (videoUrl == null || videoUrl.isEmpty()) {
             Toast.makeText(this, "Không có URL video để tải!", Toast.LENGTH_SHORT).show();
             return;
