@@ -1,8 +1,13 @@
 rules_version = '2';
 service cloud.firestore {
  match /databases/{database}/documents {
-  function signedIn() { return request.auth != null; }
+  function signedIn() {
+   return request.auth != null && !exists(/databases/$(database)/documents/blockedAccounts/$(request.auth.uid));
+  }
   function admin() { return signedIn() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'; }
+  match /blockedAccounts/{uid} {
+   allow get: if request.auth != null && request.auth.uid == uid;
+  }
   match /users/{uid} {
    allow read: if signedIn() && (request.auth.uid == uid || admin());
    function validProfile() {
@@ -11,9 +16,6 @@ service cloud.firestore {
    }
    allow create: if signedIn() && request.auth.uid == uid && request.resource.data.keys().hasOnly(['email','role','createdAt','displayName','photoUrl']) && request.resource.data.role == 'user' && request.resource.data.email == request.auth.token.email && request.resource.data.createdAt == request.time && validProfile();
    allow update: if signedIn() && request.auth.uid == uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName','photoUrl']) && validProfile();
-   allow update: if admin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role','displayName'])
-     && request.resource.data.role in ['admin','user']
-     && (request.auth.uid != uid || request.resource.data.role == 'admin');
    allow delete: if false;
    match /{section}/{entry} {
     allow read, delete: if signedIn() && request.auth.uid == uid && section in ['watchlist','history'];

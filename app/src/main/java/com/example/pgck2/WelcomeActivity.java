@@ -126,7 +126,8 @@ public class WelcomeActivity extends AppCompatActivity {
         String name = user.getDisplayName();
         if (name != null && !name.trim().isEmpty()) accountActions.addView(text(name.trim(), 14, MUTED));
 
-        addAccountButton(filledButton("Vào trang chủ", PAPER, INK), () -> openHome(false), 12);
+        addAccountButton(filledButton("Tiếp tục", PAPER, INK), () -> SessionNavigation.openForAccount(this,
+                new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK)), 12);
         MaterialButton switchAccount = outlinedButton("Đăng xuất / Đổi tài khoản");
         addAccountButton(switchAccount, () -> SessionNavigation.confirmLogout(this), 8);
     }

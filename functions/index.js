@@ -5,6 +5,7 @@ const {getAuth} = require("firebase-admin/auth");
 const {getFirestore, FieldValue, Timestamp} = require("firebase-admin/firestore");
 const Stripe = require("stripe");
 const {randomUUID} = require("node:crypto");
+const {adminAccounts} = require("./admin-accounts");
 
 const credentialJson = process.env.FIREBASE_ADMIN_JSON;
 initializeApp(credentialJson ? {credential: cert(JSON.parse(credentialJson))} : undefined);
@@ -39,11 +40,14 @@ async function authenticatedUid(req) {
     const token = /^Bearer (\S+)$/.exec(req.get("authorization") || "");
     if (!token) return null;
     try {
-        return (await getAuth().verifyIdToken(token[1], true)).uid;
+        const {uid} = await getAuth().verifyIdToken(token[1], true);
+        return (await db.doc(`blockedAccounts/${uid}`).get()).exists ? null : uid;
     } catch {
         return null;
     }
 }
+
+exports.adminAccounts = onRequest({region}, adminAccounts(authenticatedUid));
 
 async function revokeSubscription(uid, subscription) {
     const access = db.collection("stripeEntitlements").doc(uid);

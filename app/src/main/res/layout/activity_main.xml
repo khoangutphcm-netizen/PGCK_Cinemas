@@ -76,7 +76,7 @@
 
             <!-- Tài khoản và quyền quản trị -->
             <ImageButton
-                android:id="@+id/btnToggleAdmin"
+                android:id="@+id/btnAccount"
                 android:layout_width="40dp"
                 android:layout_height="40dp"
                 android:layout_alignParentEnd="true"
@@ -84,7 +84,7 @@
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="Tài khoản"
                 android:padding="8dp"
-                android:src="@drawable/ic_admin"
+                android:src="@drawable/ic_nav_account"
                 app:tint="@android:color/white" />
 
             <!-- Nút Bật/Tắt Tìm Kiếm -->
@@ -94,7 +94,7 @@
                 android:layout_height="40dp"
                 android:layout_centerVertical="true"
                 android:layout_marginEnd="6dp"
-                android:layout_toStartOf="@id/btnToggleAdmin"
+                android:layout_toStartOf="@id/btnAccount"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="Tìm kiếm"
                 android:padding="8dp"
@@ -102,6 +102,23 @@
                 app:tint="@android:color/white" />
 
         </RelativeLayout>
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnOpenAdminDashboard"
+            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="end"
+            android:layout_marginHorizontal="16dp"
+            android:minHeight="48dp"
+            android:text="Về quản trị"
+            android:textAllCaps="false"
+            android:textColor="#FFC2CE"
+            android:visibility="gone"
+            app:backgroundTint="#28171D"
+            app:cornerRadius="12dp"
+            app:strokeColor="#975364"
+            tools:visibility="visible" />
 
         <!-- THANH TÌM KIẾM & BỘ LỌC THỂ LOẠI LƯỚI GRID 3 CỘT (ĐÚNG SƠ ĐỒ) -->
         <com.google.android.material.card.MaterialCardView
@@ -390,20 +407,5 @@
 
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>
-
-    <!-- Nút Thêm Video mới (Red Accent Floating Action Button cho Admin) -->
-    <com.google.android.material.floatingactionbutton.FloatingActionButton
-        android:id="@+id/fabAddVideo"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="bottom|end"
-        android:layout_margin="24dp"
-        android:layout_marginBottom="96dp"
-        android:contentDescription="Thêm Video mới"
-        android:src="@drawable/ic_add"
-        android:visibility="gone"
-        app:backgroundTint="#E50914"
-        app:tint="@android:color/white"
-        tools:visibility="visible" />
 
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

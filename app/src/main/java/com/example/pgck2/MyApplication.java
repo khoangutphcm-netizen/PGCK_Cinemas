@@ -28,5 +28,6 @@ public class MyApplication extends Application {
                     .build());
             firestore.useEmulator("10.0.2.2", 8080);
         }
+        AccountSession.watch(this);
     }
 }

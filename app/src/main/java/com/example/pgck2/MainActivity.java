@@ -36,7 +36,6 @@ import androidx.viewpager2.widget.ViewPager2;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.chip.Chip;
 import com.google.android.material.chip.ChipGroup;
-import com.google.android.material.floatingactionbutton.FloatingActionButton;
 import com.google.firebase.firestore.FirebaseFirestore;
 import com.google.firebase.firestore.DocumentSnapshot;
 import com.google.firebase.firestore.Filter;
@@ -109,14 +108,14 @@ public class MainActivity extends AppCompatActivity {
     private MaterialButton btnToggleViewMode;
     private TextView btnSwitchViewMode;
     private TextView tvSectionTitle;
-    private ImageButton btnToggleAdmin;
+    private ImageButton btnAccount;
+    private View btnOpenAdminDashboard;
     private ImageButton btnToggleSearch;
     private CardView cardSearch;
     private EditText etSearchQuery;
     private ImageButton btnClearSearch;
     private TextView btnResetFilter;
     private ChipGroup chipGroupGenresFilter;
-    private FloatingActionButton fabAddVideo;
     private NestedScrollView nestedScrollView;
 
     // Thanh phân trang Lưới 3 cột (18 phim / trang)
@@ -127,8 +126,6 @@ public class MainActivity extends AppCompatActivity {
     private int currentPage = 1;
     private static final int PAGE_SIZE = 18;
 
-    private boolean isAdminMode = false;
-    private boolean canAdmin = false;
     private boolean isAllViewMode = false;
     private FirebaseFirestore db;
 
@@ -274,7 +271,7 @@ public class MainActivity extends AppCompatActivity {
         CinemaNavigation.attach(this,findViewById(R.id.main),0,tab->{
             if(tab==0 || tab==1){isAllViewMode=tab==1;currentPage=1;applyViewMode();if(tab==0){cardSearch.setVisibility(View.GONE);etSearchQuery.setText("");}nestedScrollView.smoothScrollTo(0,0);}
             else if(tab==2){if(com.google.firebase.auth.FirebaseAuth.getInstance().getCurrentUser()==null)startActivity(new android.content.Intent(this,LoginActivity.class));else startActivity(new android.content.Intent(this,LibraryActivity.class));}
-            else btnToggleAdmin.performClick();
+            else btnAccount.performClick();
         });
         handleNavigationIntent(getIntent());
     }
@@ -284,7 +281,8 @@ public class MainActivity extends AppCompatActivity {
         rvTop10Month = findViewById(R.id.rvTop10Month);
         layoutTop10MonthHeader = findViewById(R.id.layoutTop10MonthHeader);
 
-        btnToggleAdmin = findViewById(R.id.btnToggleAdmin);
+        btnAccount = findViewById(R.id.btnAccount);
+        btnOpenAdminDashboard = findViewById(R.id.btnOpenAdminDashboard);
         btnToggleSearch = findViewById(R.id.btnToggleSearch);
         btnToggleViewMode = null; // View mode switch is kept beside the movie section only.
         btnSwitchViewMode = findViewById(R.id.btnSwitchViewMode);
@@ -294,7 +292,6 @@ public class MainActivity extends AppCompatActivity {
         etSearchQuery = findViewById(R.id.etSearchQuery);
         btnClearSearch = findViewById(R.id.btnClearSearch);
         chipGroupGenresFilter = findViewById(R.id.chipGroupGenresFilter);
-        fabAddVideo = findViewById(R.id.fabAddVideo);
         nestedScrollView = findViewById(R.id.nestedScrollView);
 
         viewPagerPopular = findViewById(R.id.viewPagerPopular);
@@ -789,21 +786,8 @@ public class MainActivity extends AppCompatActivity {
         findViewById(R.id.btnPremium).setOnClickListener(v ->
                 startActivity(new android.content.Intent(this, PremiumActivity.class)));
 
-        btnToggleAdmin.setContentDescription("Tài khoản");
-        btnToggleAdmin.setOnClickListener(v -> {
-            com.google.firebase.auth.FirebaseUser user = com.google.firebase.auth.FirebaseAuth.getInstance().getCurrentUser();
-            if (user == null) { startActivity(new android.content.Intent(this, LoginActivity.class)); return; }
-            String[] actions = new String[]{"Gói Premium của tôi", "Thư viện của tôi", isAdminMode ? "Tắt quản trị" : "Mở quản trị", "Hồ sơ và mật khẩu", "Đăng xuất", "Thống kê quản trị"};
-            CinemaDialogs.menu(this,user.getEmail(),actions,which -> {
-                if (which == 0) startActivity(new android.content.Intent(this, PremiumActivity.class));
-                else if (which == 1) startActivity(new android.content.Intent(this, LibraryActivity.class));
-                else if (which == 2) { if(isAdminMode)setAccountAdminMode(false);else verifyAdminAccess(); }
-                else if (which == 3) CinemaDialogs.account(this);
-                else if (which == 5) { verifyAdminAccess(); }
-                else SessionNavigation.confirmLogout(this);
-            });
-        });
-        fabAddVideo.setOnClickListener(v -> { if (canAdmin) showAddEditVideoDialog(null); });
+        btnAccount.setOnClickListener(v -> CinemaDialogs.account(this));
+        btnOpenAdminDashboard.setOnClickListener(v -> SessionNavigation.admin(this));
     }
 
     private void filterVideoList(String query) {
@@ -1697,17 +1681,8 @@ public class MainActivity extends AppCompatActivity {
                 .show();
     }
 
-    protected boolean canEditCatalog(){return canAdmin;}
+    protected boolean canEditCatalog(){return false;}
     protected void onCatalogChanged() {}
-    private void openLogin() {
-        SessionNavigation.welcome(this);
-    }
-    private void setAccountAdminMode(boolean enabled) {
-        isAdminMode = canAdmin && enabled;
-        if(videoAdapter != null) videoAdapter.setAdminMode(isAdminMode);
-        if(top10MonthAdapter != null) top10MonthAdapter.setAdminMode(isAdminMode);
-        if(fabAddVideo != null) fabAddVideo.setVisibility(isAdminMode ? View.VISIBLE : View.GONE);
-    }
     @Override protected void onNewIntent(android.content.Intent intent){super.onNewIntent(intent);setIntent(intent);handleNavigationIntent(intent);}
     private void handleNavigationIntent(android.content.Intent intent){
         if(intent.getBooleanExtra("open_catalog",false)||intent.getBooleanExtra("open_search",false)){isAllViewMode=true;currentPage=1;applyViewMode();}
@@ -1728,46 +1703,29 @@ public class MainActivity extends AppCompatActivity {
             }).addOnFailureListener(error -> Toast.makeText(this, "Chưa mở lại được phim.", Toast.LENGTH_SHORT).show());
         }
     }
-    private void verifyAdminAccess(){
-        com.google.firebase.auth.FirebaseUser user=com.google.firebase.auth.FirebaseAuth.getInstance().getCurrentUser();
-        if(user==null){openLogin();return;}
-        if(db==null){Toast.makeText(this,"Firebase chưa sẵn sàng. Mở lại ứng dụng rồi thử lại.",Toast.LENGTH_LONG).show();return;}
-        btnToggleAdmin.setEnabled(false);
-        db.collection("users").document(user.getUid()).get(com.google.firebase.firestore.Source.SERVER).addOnCompleteListener(task->{
-            btnToggleAdmin.setEnabled(true);
-            if(isFinishing()||com.google.firebase.auth.FirebaseAuth.getInstance().getCurrentUser()==null)return;
-            if(!user.getUid().equals(com.google.firebase.auth.FirebaseAuth.getInstance().getCurrentUser().getUid()))return;
-            if(task.isSuccessful()&&"admin".equals(task.getResult().getString("role"))){
-                canAdmin=true;startActivity(new android.content.Intent(this,AdminPanelActivity.class));return;
-            }
-            canAdmin=false;setAccountAdminMode(false);
-            String message=task.isSuccessful()?"Tài khoản chưa được cấp quyền admin. Trong Firebase Console → Firestore, đặt role (string) = admin tại users/"+user.getUid()+". Sau đó bấm Mở quản trị lại.":"Chưa đọc được quyền từ Firebase. Kiểm tra kết nối và Publish Firestore Rules cho phép đọc hồ sơ của chính tài khoản.";
-            new com.google.android.material.dialog.MaterialAlertDialogBuilder(this).setTitle("Chưa mở được quản trị").setMessage(message).setNegativeButton("Đóng",null).setPositiveButton("Sao chép UID",(d,w)->{
-                ((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(android.content.ClipData.newPlainText("Firebase UID",user.getUid()));
-                Toast.makeText(this,"Đã sao chép UID",Toast.LENGTH_SHORT).show();
-            }).show();
-        });
-    }
     private void refreshAccount() {
+        btnOpenAdminDashboard.setVisibility(View.GONE);
         com.google.firebase.auth.FirebaseUser user = com.google.firebase.auth.FirebaseAuth.getInstance().getCurrentUser();
-        if(user == null) { canAdmin=false; setAccountAdminMode(false); return; }
-        if(db == null) return;
-        com.google.firebase.firestore.DocumentReference ref = db.collection("users").document(user.getUid());
-        ref.get(com.google.firebase.firestore.Source.SERVER).addOnSuccessListener(doc -> {
-            if(isFinishing()) return;
-            if(doc.exists()) { ProfileSync.save(user); canAdmin = "admin".equals(doc.getString("role")); setAccountAdminMode(isAdminMode); }
-            else {
-                ProfileSync.save(user).addOnFailureListener(e -> Toast.makeText(this,"Chưa lưu được hồ sơ. Kiểm tra Firestore Rules.",Toast.LENGTH_LONG).show());
-            }
-        }).addOnFailureListener(e -> {canAdmin=false;setAccountAdminMode(false);});
+        if (user == null || db == null) return;
+        SessionNavigation.loadRole(user).addOnSuccessListener(this, profile -> {
+            if (isFinishing() || !SessionNavigation.isCurrentUser(user)) return;
+            btnOpenAdminDashboard.setVisibility(SessionNavigation.isAdmin(profile) ? View.VISIBLE : View.GONE);
+            // Existing profiles are updated by the profile editor or the admin service.
+            if (profile.exists()) return;
+            ProfileSync.save(user).addOnFailureListener(this, error -> {
+                if (SessionNavigation.isCurrentUser(user)) {
+                    Toast.makeText(this, "Chưa lưu được hồ sơ. Kiểm tra Firestore Rules.", Toast.LENGTH_LONG).show();
+                }
+            });
+        });
     }
     @Override
     protected void onResume() {
         super.onResume();
         draftHandler.removeCallbacks(draftTick); draftHandler.postDelayed(draftTick, 2000);
         CinemaNavigation.select(findViewById(R.id.main),isAllViewMode?1:0);
-        refreshAccount();
         if (!(this instanceof AdminPanelActivity)) {
+            refreshAccount();
             loadVideosFromFirebase();
             if (db != null) db.document("popular/current").get().addOnSuccessListener(snapshot -> {
                 if (isFinishing() || isDestroyed()) return;

@@ -365,14 +365,8 @@ public class PremiumActivity extends AppCompatActivity {
                 checkoutFailed("Chưa xác minh được tài khoản. Hãy đăng nhập lại.");
                 return;
             }
-            String projectId = com.google.firebase.FirebaseApp.getInstance().getOptions().getProjectId();
-            String hostedUrl = getString(R.string.stripe_backend_url);
-            String baseUrl = getResources().getBoolean(R.bool.stripe_local_demo)
-                    ? "http://10.0.2.2:5001/" + projectId + "/us-central1/"
-                    : hostedUrl.isEmpty() ? "https://us-central1-" + projectId + ".cloudfunctions.net/"
-                            : hostedUrl + "/";
             Request request = new Request.Builder()
-                    .url(baseUrl + function)
+                    .url(BackendEndpoint.url(this, function))
                     .header("Authorization", "Bearer " + task.getResult().getToken())
                     .post(RequestBody.create(payload, MediaType.get("application/json")))
                     .build();

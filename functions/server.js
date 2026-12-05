@@ -3,7 +3,7 @@ const {timingSafeEqual} = require("node:crypto");
 const {getFirestore} = require("firebase-admin/firestore");
 const {refreshPopular} = require("./refresh-popular");
 const {
-    stripeSandboxCheckout, stripeSandboxCancel, stripeSandboxReturn, stripeSandboxWebhook
+    adminAccounts, stripeSandboxCheckout, stripeSandboxCancel, stripeSandboxReturn, stripeSandboxWebhook
 } = require("./index");
 
 const app = express();
@@ -29,6 +29,7 @@ app.get("/cron/popular", async (req, res) => {
 });
 
 const json = express.json({limit: "32kb"});
+app.post("/adminAccounts", json, adminAccounts);
 app.post("/stripeSandboxCheckout", json, stripeSandboxCheckout);
 app.post("/stripeSandboxCancel", json, stripeSandboxCancel);
 app.get("/stripeSandboxReturn", stripeSandboxReturn);
