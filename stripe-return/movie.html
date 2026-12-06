@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Mở phim trong PCGK Cinema</title>
+<style>
+  :root { color-scheme: dark; font: 16px/1.5 system-ui, sans-serif; color: #fff3f4; background: #141014; }
+  body { margin: 0; }
+  main { max-width: 25rem; margin: 12vh auto 0; padding: 1.5rem; }
+  h1 { margin: 0 0 .5rem; }
+  p { color: #d0c3cb; }
+  a { display: block; padding: .8rem 1rem; border-radius: .65rem; color: white; background: #b9142a; text-align: center; font-weight: 700; text-decoration: none; }
+  a[hidden] { display: none; }
+  a:focus-visible { outline: 2px solid #ffe0e5; outline-offset: 4px; }
+</style>
+<main>
+  <h1>PCGK Cinema</h1>
+  <p id="status">Link chia sẻ phim không hợp lệ.</p>
+  <a id="open" hidden>Mở phim trong app Android</a>
+</main>
+<script>
+  const id = new URLSearchParams(location.search).get('id');
+  if (id && id.trim() && id !== '.' && id !== '..' && !/[\/\u0000-\u001F\u007F-\u009F]/u.test(id)
+      && new TextEncoder().encode(id).length <= 1500) {
+    const open = document.getElementById('open');
+    const target = 'pcgkcinema://movie/open?id=' + encodeURIComponent(id);
+    open.href = /Android.*Chrome/i.test(navigator.userAgent)
+      ? 'intent://' + target.split('://')[1] + '#Intent;scheme=pcgkcinema;package=com.example.pgck2;end'
+      : target;
+    open.hidden = false;
+    document.getElementById('status').textContent =
+      'Bạn cần cài PCGK Cinema trên Android để mở trang chi tiết phim.';
+  }
+</script>
+</html>

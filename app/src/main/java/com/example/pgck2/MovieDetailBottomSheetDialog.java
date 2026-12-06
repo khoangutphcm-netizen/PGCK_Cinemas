@@ -189,7 +189,7 @@ public class MovieDetailBottomSheetDialog extends BottomSheetDialogFragment {
             });
         }
         if (btnShare != null) {
-            btnShare.setOnClickListener(v -> {Intent share=new Intent(Intent.ACTION_SEND);share.setType("text/plain");share.putExtra(Intent.EXTRA_TEXT,video.getTitle()+" · PCGK Cinema\n"+video.getTrailerUrl());startActivity(Intent.createChooser(share,"Chia sẻ phim"));});
+            btnShare.setOnClickListener(v -> MovieShare.show(requireContext(), video));
         }
         refreshEngagement(view);
     }

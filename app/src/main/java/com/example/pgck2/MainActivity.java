@@ -1683,25 +1683,39 @@ public class MainActivity extends AppCompatActivity {
 
     protected boolean canEditCatalog(){return false;}
     protected void onCatalogChanged() {}
+    private int movieLinkRequest;
     @Override protected void onNewIntent(android.content.Intent intent){super.onNewIntent(intent);setIntent(intent);handleNavigationIntent(intent);}
     private void handleNavigationIntent(android.content.Intent intent){
         if(intent.getBooleanExtra("open_catalog",false)||intent.getBooleanExtra("open_search",false)){isAllViewMode=true;currentPage=1;applyViewMode();}
         if(intent.getBooleanExtra("open_search",false)){cardSearch.setVisibility(View.VISIBLE);etSearchQuery.requestFocus();}
         CinemaNavigation.select(findViewById(R.id.main),isAllViewMode?1:0);
-        String movieId = intent.getStringExtra(MovieComments.OPEN_MOVIE);
-        if (movieId != null && db != null) {
-            intent.removeExtra(MovieComments.OPEN_MOVIE);
-            db.collection("videos").document(movieId).get().addOnSuccessListener(doc -> {
-                if (isFinishing() || isDestroyed() || getSupportFragmentManager().isStateSaved()) return;
-                Video movie = doc.toObject(Video.class);
-                if (movie == null) {
-                    Toast.makeText(this, "Phim không còn trong danh mục.", Toast.LENGTH_SHORT).show();
-                    return;
+        String sharedMovie = intent.getStringExtra(MovieLinkActivity.SHARED_MOVIE_ID);
+        boolean showComments = sharedMovie == null;
+        String movieId = showComments ? intent.getStringExtra(MovieComments.OPEN_MOVIE) : sharedMovie;
+        if (movieId == null || db == null) return;
+        intent.removeExtra(MovieLinkActivity.SHARED_MOVIE_ID);
+        intent.removeExtra(MovieComments.OPEN_MOVIE);
+        int request = ++movieLinkRequest;
+        db.collection("videos").document(movieId).get().addOnSuccessListener(doc -> {
+            androidx.fragment.app.FragmentManager fragments = getSupportFragmentManager();
+            if (request != movieLinkRequest || isFinishing() || isDestroyed() || fragments.isStateSaved()) return;
+            Video movie = doc.toObject(Video.class);
+            if (movie == null) {
+                Toast.makeText(this, "Phim không còn trong danh mục.", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            movie.setId(doc.getId());
+            for (androidx.fragment.app.Fragment fragment : fragments.getFragments()) {
+                if (fragment instanceof MovieDetailBottomSheetDialog) {
+                    ((MovieDetailBottomSheetDialog) fragment).dismiss();
                 }
-                movie.setId(doc.getId());
-                MovieDetailBottomSheetDialog.newInstance(movie, true).show(getSupportFragmentManager(), "movie_detail");
-            }).addOnFailureListener(error -> Toast.makeText(this, "Chưa mở lại được phim.", Toast.LENGTH_SHORT).show());
-        }
+            }
+            MovieDetailBottomSheetDialog.newInstance(movie, showComments).show(fragments, "movie_detail");
+        }).addOnFailureListener(error -> {
+            if (request == movieLinkRequest && !isFinishing() && !isDestroyed()) {
+                Toast.makeText(this, "Chưa mở được phim. Hãy kiểm tra kết nối.", Toast.LENGTH_SHORT).show();
+            }
+        });
     }
     private void refreshAccount() {
         btnOpenAdminDashboard.setVisibility(View.GONE);

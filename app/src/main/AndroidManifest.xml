@@ -31,6 +31,15 @@
         <activity android:name=".LoginActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".SignUpActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".ForgotPasswordActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".ProfileActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".MovieLinkActivity" android:exported="true" android:noHistory="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="pcgkcinema" android:host="movie" android:path="/open" />
+            </intent-filter>
+        </activity>
         <activity android:name=".AdminStatsActivity" android:exported="false" />
         <activity android:name=".PremiumOrdersActivity" android:exported="false" />
         <activity android:name=".PremiumActivity" android:exported="true" android:launchMode="singleTop">
