@@ -2,11 +2,9 @@ package com.example.pgck2;
 
 import android.content.res.ColorStateList;
 import android.graphics.Typeface;
-import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
@@ -27,11 +25,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.BooleanSupplier;
 
-public class PremiumOrdersActivity extends AppCompatActivity {
+final class PremiumOrdersSection extends LinearLayout {
+    private final BooleanSupplier canView;
     private static final Locale VIETNAMESE = Locale.forLanguageTag("vi-VN");
     private static final int MAX_INVOICES = 100;
-    private static final int INK = 0xff141216;
     private static final int PAPER = 0xfffff4f6;
     private static final int MUTED = 0xffcabdc4;
 
@@ -41,99 +40,69 @@ public class PremiumOrdersActivity extends AppCompatActivity {
     private MaterialButton reload;
     private int request;
 
-    @Override protected void onCreate(Bundle savedState) {
-        super.onCreate(savedState);
+    PremiumOrdersSection(AppCompatActivity activity, BooleanSupplier canView) {
+        super(activity);
+        this.canView = canView;
+        setOrientation(VERTICAL);
+        setPadding(0, dp(8), 0, dp(20));
 
-        LinearLayout screen = column();
-        screen.setBackgroundColor(INK);
-        setContentView(screen);
-        CinemaStyle.applyInsets(screen);
-
-        LinearLayout toolbar = new LinearLayout(this);
+        LinearLayout toolbar = new LinearLayout(activity);
         toolbar.setGravity(Gravity.CENTER_VERTICAL);
-        toolbar.setPadding(dp(16), dp(12), dp(16), dp(8));
-        screen.addView(toolbar, new LinearLayout.LayoutParams(-1, -2));
-
-        MaterialButton back = button("Quay lại");
-        toolbar.addView(back, new LinearLayout.LayoutParams(-2, -2));
-        back.setOnClickListener(v -> finish());
-
+        addView(toolbar);
+        TextView title = label("Đơn Premium", 23, PAPER);
+        title.setTypeface(null, Typeface.BOLD);
+        androidx.core.view.ViewCompat.setAccessibilityHeading(title, true);
+        toolbar.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         reload = button("Làm mới");
-        LinearLayout.LayoutParams reloadParams = new LinearLayout.LayoutParams(-2, -2);
-        reloadParams.leftMargin = dp(8);
-        toolbar.addView(reload, reloadParams);
+        toolbar.addView(reload);
         reload.setOnClickListener(v -> loadInvoices());
 
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
-        screen.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-
-        LinearLayout body = column();
-        body.setPadding(dp(16), dp(10), dp(16), dp(24));
-        scroll.addView(body, new ScrollView.LayoutParams(-1, -2));
-
-        TextView title = label("Hóa đơn Premium", 26, PAPER);
-        title.setTypeface(null, Typeface.BOLD);
-        body.addView(title);
-        TextView subtitle = label("Giao dịch thử nghiệm · Stripe Sandbox", 14, MUTED);
-        subtitle.setPadding(0, dp(4), 0, dp(14));
-        body.addView(subtitle);
-
+        TextView subtitle = label("Giao dịch thử nghiệm qua Stripe Sandbox", 14, MUTED);
+        subtitle.setPadding(0, dp(4), 0, dp(13));
+        addView(subtitle);
         state = label("", 14, MUTED);
-        state.setPadding(0, dp(2), 0, dp(12));
+        state.setPadding(0, 0, 0, dp(12));
         state.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        body.addView(state);
+        addView(state);
         cards = column();
-        body.addView(cards, new LinearLayout.LayoutParams(-1, -2));
+        addView(cards);
     }
 
-    @Override protected void onResume() {
-        super.onResume();
+    void start() {
         loadInvoices();
     }
 
-    @Override protected void onPause() {
+    void stop() {
         request++;
-        super.onPause();
     }
 
     private void loadInvoices() {
         FirebaseUser admin = FirebaseAuth.getInstance().getCurrentUser();
-        if (admin == null) { finish(); return; }
-
+        if (admin == null || !canView.getAsBoolean()) return;
         int token = ++request;
         cards.removeAllViews();
         state.setText("Đang tải hóa đơn…");
         reload.setEnabled(false);
+        database.collection("stripeInvoices").orderBy("paidAt", Query.Direction.DESCENDING)
+                .limit(MAX_INVOICES).get(Source.SERVER).addOnCompleteListener(result -> {
+                    if (!isCurrent(token, admin)) return;
+                    if (!result.isSuccessful()) {
+                        showLoadError("Chưa tải được hóa đơn. Kiểm tra kết nối rồi thử lại.");
+                        return;
+                    }
 
-        SessionNavigation.loadRole(admin).addOnCompleteListener(task -> {
-            if (!isCurrent(token, admin)) return;
-            if (!task.isSuccessful()) {
-                showLoadError("Chưa xác minh được quyền quản trị. Hãy thử làm mới.");
-                return;
-            }
-            if (!SessionNavigation.isAdmin(task.getResult())) { finish(); return; }
-            database.collection("stripeInvoices").orderBy("paidAt", Query.Direction.DESCENDING)
-                    .limit(MAX_INVOICES).get(Source.SERVER).addOnCompleteListener(result -> {
-                        if (!isCurrent(token, admin)) return;
-                        if (!result.isSuccessful()) {
-                            showLoadError("Chưa tải được hóa đơn. Kiểm tra kết nối rồi thử lại.");
-                            return;
-                        }
-
-                        List<DocumentSnapshot> invoices = result.getResult().getDocuments();
-                        reload.setEnabled(true);
-                        state.setText(invoices.isEmpty() ? "Chưa có hóa đơn Stripe thử nghiệm."
-                                : invoices.size() + " hóa đơn gần nhất");
-                        Map<String, List<TextView>> buyers = new LinkedHashMap<>();
-                        for (DocumentSnapshot invoice : invoices) addInvoiceCard(invoice, buyers);
-                        loadBuyers(buyers, token, admin);
-                    });
-        });
+                    List<DocumentSnapshot> invoices = result.getResult().getDocuments();
+                    reload.setEnabled(true);
+                    state.setText(invoices.isEmpty() ? "Chưa có hóa đơn Stripe thử nghiệm."
+                            : invoices.size() + " hóa đơn gần nhất");
+                    Map<String, List<TextView>> buyers = new LinkedHashMap<>();
+                    for (DocumentSnapshot invoice : invoices) addInvoiceCard(invoice, buyers);
+                    loadBuyers(buyers, token, admin);
+                });
     }
 
     private void addInvoiceCard(DocumentSnapshot invoice, Map<String, List<TextView>> buyers) {
-        MaterialCardView card = new MaterialCardView(this);
+        MaterialCardView card = new MaterialCardView(getContext());
         card.setCardBackgroundColor(0xff231a22);
         card.setRadius(dp(16));
         card.setCardElevation(0);
@@ -161,7 +130,7 @@ public class PremiumOrdersActivity extends AppCompatActivity {
                 : DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, VIETNAMESE).format(paidAt.toDate());
         content.addView(label(date, 13, MUTED));
 
-        View divider = new View(this);
+        View divider = new View(getContext());
         divider.setBackgroundColor(0xff523c48);
         LinearLayout.LayoutParams dividerParams = new LinearLayout.LayoutParams(-1, dp(1));
         dividerParams.topMargin = dp(12);
@@ -230,17 +199,17 @@ public class PremiumOrdersActivity extends AppCompatActivity {
     }
 
     private boolean isCurrent(int token, FirebaseUser admin) {
-        return token == request && !isFinishing() && !isDestroyed() && SessionNavigation.isCurrentUser(admin);
+        return token == request && canView.getAsBoolean() && SessionNavigation.isCurrentUser(admin);
     }
 
     private LinearLayout column() {
-        LinearLayout view = new LinearLayout(this);
+        LinearLayout view = new LinearLayout(getContext());
         view.setOrientation(LinearLayout.VERTICAL);
         return view;
     }
 
     private TextView label(String text, int size, int color) {
-        TextView view = new TextView(this);
+        TextView view = new TextView(getContext());
         view.setText(text);
         view.setTextSize(size);
         view.setTextColor(color);
@@ -249,7 +218,7 @@ public class PremiumOrdersActivity extends AppCompatActivity {
     }
 
     private MaterialButton button(String title) {
-        MaterialButton button = new MaterialButton(this);
+        MaterialButton button = new MaterialButton(getContext());
         button.setText(title);
         button.setAllCaps(false);
         button.setTextColor(PAPER);

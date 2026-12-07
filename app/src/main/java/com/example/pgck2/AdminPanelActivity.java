@@ -1,6 +1,5 @@
 package com.example.pgck2;
 
-import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.os.Bundle;
 import android.view.Gravity;
@@ -8,8 +7,8 @@ import android.view.View;
 import android.widget.*;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
-import com.google.android.material.chip.*;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.tabs.TabLayout;
 import com.google.firebase.auth.*;
 import com.google.firebase.firestore.*;
 import java.util.*;
@@ -23,6 +22,11 @@ public class AdminPanelActivity extends MainActivity {
     private EditText search;
     private MaterialButton retry;
     private MaterialButton viewerMode;
+    private LinearLayout stateRow;
+    private ScrollView scroll;
+    private AdminStatsSection stats;
+    private PremiumOrdersSection orders;
+    private static final String[] TABS = {"stats", "videos", "users", "orders"};
     private String tab="stats",verifiedUid;
     private boolean verified,active,loading;
     private boolean accountBusy;
@@ -49,16 +53,47 @@ public class AdminPanelActivity extends MainActivity {
         viewerMode.setOnClickListener(v -> {
             if (verified && sameSession()) SessionNavigation.viewer(this);
         });
-        ChipGroup tabs=new ChipGroup(this);tabs.setSingleSelection(true);tabs.setSelectionRequired(true);String[] keys={"stats","videos","users"},titles={"Thống kê","Video","Tài khoản"};Map<Integer,String> choices=new HashMap<>();for(int i=0;i<keys.length;i++){Chip chip=new Chip(this);chip.setId(View.generateViewId());chip.setText(titles[i]);chip.setCheckable(true);chip.setTextColor(-1);chip.setChipBackgroundColor(new ColorStateList(new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},new int[]{0xff84273e,0xff282a38}));tabs.addView(chip);choices.put(chip.getId(),keys[i]);if(tab.equals(keys[i]))tabs.check(chip.getId());}root.addView(tabs);tabs.setOnCheckedStateChangeListener((g,ids)->{if(ids.isEmpty())return;tab=choices.get(ids.get(0));cache.clear();load();});
+        addTabs(root);
+        stats = new AdminStatsSection(this, () -> canView("stats"),
+                state == null ? null : state.getBundle("statsFilters"));
+        orders = new PremiumOrdersSection(this, () -> canView("orders"));
         search=new EditText(this);search.setSingleLine(true);search.setTextSize(14);search.setTextColor(-1);root.addView(search,new LinearLayout.LayoutParams(-1,dp(54)));if(state!=null)search.setText(state.getString("adminSearch",""));search.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int a,int c,int f){}public void onTextChanged(CharSequence s,int a,int b,int c){if(verified&&!loading)render();}public void afterTextChanged(android.text.Editable e){}});
-        tools=new LinearLayout(this);root.addView(tools);LinearLayout stateRow=new LinearLayout(this);stateRow.setGravity(Gravity.CENTER_VERTICAL);root.addView(stateRow);status=text("",12,0xffa9b2c4);stateRow.addView(status,new LinearLayout.LayoutParams(0,-2,1));retry=button("Làm mới",0xff29374e);stateRow.addView(retry);retry.setOnClickListener(v->verify());
-        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setClipToPadding(false);scroll.setPadding(0,0,0,dp(16));rows=column();scroll.addView(rows);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        search.setVisibility(View.GONE);
+        tools=new LinearLayout(this);root.addView(tools);stateRow=new LinearLayout(this);stateRow.setGravity(Gravity.CENTER_VERTICAL);root.addView(stateRow);status=text("",12,0xffa9b2c4);stateRow.addView(status,new LinearLayout.LayoutParams(0,-2,1));retry=button("Làm mới",0xff29374e);stateRow.addView(retry);retry.setOnClickListener(v->verify());
+        scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setClipToPadding(false);scroll.setPadding(0,0,0,dp(16));rows=column();scroll.addView(rows);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         LinearLayout safeArea=column();safeArea.setBackgroundColor(0xff101119);safeArea.addView(root,new LinearLayout.LayoutParams(-1,-1));setContentView(safeArea);CinemaStyle.applyInsets(safeArea);
     }
+
+    private void addTabs(LinearLayout root) {
+        TabLayout navigation = new TabLayout(this);
+        navigation.setTabMode(TabLayout.MODE_SCROLLABLE);
+        navigation.setTabGravity(TabLayout.GRAVITY_START);
+        navigation.setTabTextColors(0xffbfc1ce, 0xfffff3f6);
+        navigation.setSelectedTabIndicatorColor(0xffed4b66);
+        navigation.setTabRippleColor(ColorStateList.valueOf(0x24ed4b66));
+        String[] names = {"Thống kê", "Video", "Tài khoản", "Đơn Premium"};
+        int selected = Math.max(0, Arrays.asList(TABS).indexOf(tab));
+        tab = TABS[selected];
+        for (int i = 0; i < TABS.length; i++) {
+            navigation.addTab(navigation.newTab().setText(names[i]), i == selected);
+        }
+        root.addView(navigation);
+        navigation.addOnTabSelectedListener(new TabLayout.OnTabSelectedListener() {
+            @Override public void onTabSelected(TabLayout.Tab item) {
+                tab = TABS[item.getPosition()];
+                if (scroll != null) scroll.scrollTo(0, 0);
+                load();
+            }
+            @Override public void onTabUnselected(TabLayout.Tab item) {}
+            @Override public void onTabReselected(TabLayout.Tab item) {}
+        });
+    }
+
     @Override protected void onResume(){super.onResume();active=true;verify();}
-    @Override protected void onPause(){active=false;verified=false;generation++;super.onPause();}
-    @Override protected void onSaveInstanceState(Bundle state){super.onSaveInstanceState(state);state.putString("adminTab",tab);state.putString("adminSearch",search.getText().toString());}
+    @Override protected void onPause(){active=false;verified=false;generation++;stats.stop();orders.stop();super.onPause();}
+    @Override protected void onSaveInstanceState(Bundle state){super.onSaveInstanceState(state);state.putString("adminTab",tab);state.putString("adminSearch",search.getText().toString());state.putBundle("statsFilters",stats.saveFilters());}
     private boolean sameSession(){FirebaseUser user=FirebaseAuth.getInstance().getCurrentUser();return active&&!isFinishing()&&user!=null&&user.getUid().equals(verifiedUid);}
+    private boolean canView(String section){return verified&&sameSession()&&section.equals(tab);}
     private void verify(){
         if (status == null || !active) return;
         FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
@@ -66,11 +101,15 @@ public class AdminPanelActivity extends MainActivity {
         int token = ++generation;
         verified = false;
         loading = true;
+        stats.stop();
+        orders.stop();
         rows.removeAllViews();
         tools.removeAllViews();
         viewerMode.setVisibility(View.GONE);
         retry.setEnabled(false);
         search.setEnabled(false);
+        search.setVisibility(View.GONE);
+        stateRow.setVisibility(View.VISIBLE);
         status.setText("Đang xác minh quyền quản trị…");
         SessionNavigation.loadRole(user).addOnCompleteListener(task -> {
             if (!active || isFinishing() || token != generation || !SessionNavigation.isCurrentUser(user)) return;
@@ -95,8 +134,32 @@ public class AdminPanelActivity extends MainActivity {
     @Override protected void onCatalogChanged(){if(verified&&sameSession())load();}
     @Override protected boolean canEditCatalog(){return verified&&sameSession();}
     private void load(){
-        if(!verified||!sameSession())return;int token=++generation;loading=true;rows.removeAllViews();tools.removeAllViews();cache.clear();search.setEnabled(true);search.setVisibility(tab.equals("stats")?View.GONE:View.VISIBLE);search.setHint(tab.equals("users")?"Tìm theo email, tên hoặc UID":"Tìm tên phim, mô tả hoặc thể loại");
-        if(tab.equals("stats")){loading=false;retry.setEnabled(true);render();return;}
+        if (!verified || !sameSession()) return;
+        int token = ++generation;
+        loading = true;
+        stats.stop();
+        orders.stop();
+        rows.removeAllViews();
+        tools.removeAllViews();
+        cache.clear();
+        boolean isStats = "stats".equals(tab);
+        boolean isOrders = "orders".equals(tab);
+        boolean report = isStats || isOrders;
+        search.setVisibility(report ? View.GONE : View.VISIBLE);
+        stateRow.setVisibility(report ? View.GONE : View.VISIBLE);
+        if (report) {
+            loading = false;
+            if (isStats) {
+                rows.addView(stats);
+                stats.start();
+            } else {
+                rows.addView(orders);
+                orders.start();
+            }
+            return;
+        }
+        search.setEnabled(true);
+        search.setHint("users".equals(tab) ? "Tìm theo email, tên hoặc UID" : "Tìm tên phim, mô tả hoặc thể loại");
         if (tab.equals("users")) {
             accounts.clear();
             nextAccountsPage = "";
@@ -135,9 +198,9 @@ public class AdminPanelActivity extends MainActivity {
         });
     }
     private MaterialCardView card(LinearLayout content,int tint){MaterialCardView card=new MaterialCardView(this);card.setRadius(dp(16));card.setCardElevation(0);card.setCardBackgroundColor(tint);card.setStrokeWidth(dp(1));card.setStrokeColor(0xff414453);card.addView(content);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=dp(12);rows.addView(card,p);return card;}
-    private void reportCard(String title,String detail,int color,Runnable open){LinearLayout content=column();content.setPadding(dp(18),dp(20),dp(18),dp(18));TextView heading=text(title,21,-1);content.addView(heading);TextView caption=text(detail,14,0xffc4c6d2);caption.setPadding(0,dp(10),0,dp(14));content.addView(caption);MaterialButton action=button("Mở báo cáo →",0xff3d334e);content.addView(action);action.setOnClickListener(v->{if(verified&&sameSession())open.run();});card(content,color);}
     private void render(){
-        if(!verified||!sameSession())return;rows.removeAllViews();if(tab.equals("stats")){status.setText("Báo cáo dành cho quản trị viên");reportCard("Hiệu quả nội dung","Lượt xem, thích, không thích và xếp hạng theo tháng, năm hoặc thể loại.",0xff252238,()->startActivity(new Intent(this,AdminStatsActivity.class)));reportCard("Hóa đơn Premium","Xem giao dịch thử đã được Stripe Sandbox xác nhận.",0xff34282a,()->startActivity(new Intent(this,PremiumOrdersActivity.class)));return;}
+        if (!canView("videos") && !canView("users")) return;
+        rows.removeAllViews();
         String query = search.getText().toString();
         int count = 0;
         if ("users".equals(tab)) {

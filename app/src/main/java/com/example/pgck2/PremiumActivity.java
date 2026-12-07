@@ -1,9 +1,21 @@
 package com.example.pgck2;
 import android.os.Bundle;
 import android.content.Intent;
+import android.content.res.ColorStateList;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.RelativeSizeSpan;
+import android.view.Gravity;
+import android.view.View;
 import android.widget.*;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import com.google.firebase.auth.*;
 import com.google.firebase.firestore.*;
 import com.google.android.material.button.MaterialButton;
@@ -12,6 +24,13 @@ import org.json.JSONObject;
 import java.io.IOException;
 
 public class PremiumActivity extends AppCompatActivity {
+ private static final int BACKGROUND = 0xff100e11;
+ private static final int PANEL = 0xff1c181d;
+ private static final int BORDER = 0xff42363f;
+ private static final int TEXT = 0xfffff6f6;
+ private static final int MUTED = 0xffd2c0c7;
+ private static final int ACCENT = 0xfff36275;
+ private static final int PURCHASE = 0xffc71536;
  static final String MOVIE_ID = "premium_movie_id";
  static final String EPISODE_NUMBER = "premium_episode_number";
  private static final String RETURN_TO_PREMIUM = "return_to_premium_after_auth";
@@ -85,6 +104,7 @@ public class PremiumActivity extends AppCompatActivity {
     private String uid;
     private boolean busy;
     private boolean refreshing;
+    private boolean yearlySelected;
     private int retriesLeft;
     private final android.os.Handler refreshHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable retryMembership = () -> {
@@ -100,42 +120,56 @@ public class PremiumActivity extends AppCompatActivity {
             return;
         }
         uid = user.getUid();
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(20), dp(24), dp(20), dp(16));
-        root.setBackgroundColor(0xff121212);
+        yearlySelected = state != null && state.getBoolean("premiumYearly");
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
+        scroll.setBackgroundColor(BACKGROUND);
+        LinearLayout root = column();
+        root.setPadding(dp(20), dp(8), dp(20), dp(24));
         scroll.addView(root);
         setContentView(scroll);
-        AuthScreen.label(root, "PCGK Cinema Premium", 26, 0xffffbd66);
-        AuthScreen.label(root, user.getEmail() == null ? "Tài khoản của bạn" : user.getEmail(), 14, 0xffd0c7d7);
-        returnNotice = AuthScreen.label(root, "Đã quay lại từ trang Stripe", 14, 0xffffd698);
-        returnNotice.setPadding(0, dp(10), 0, 0);
-        returnNotice.setVisibility(android.view.View.GONE);
+        WindowInsetsControllerCompat bars = new WindowInsetsControllerCompat(getWindow(), scroll);
+        bars.setAppearanceLightStatusBars(false);
+        bars.setAppearanceLightNavigationBars(false);
+
+        LinearLayout toolbar = new LinearLayout(this);
+        toolbar.setGravity(Gravity.CENTER_VERTICAL);
+        root.addView(toolbar);
+        ImageButton back = iconAction(androidx.appcompat.R.drawable.abc_ic_ab_back_material, "Quay lại");
+        back.setOnClickListener(v -> finish());
+        toolbar.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        TextView brand = text("PCGK Cinema", 17, TEXT, true);
+        toolbar.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
+        addPremiumHero(root);
+
+        returnNotice = text("Đã quay lại từ Stripe Checkout", 14, ACCENT, true);
+        addBelow(root, returnNotice, 14);
+        returnNotice.setVisibility(View.GONE);
         showReturnNotice(getIntent());
 
-        LinearLayout membership = new LinearLayout(this);
-        membership.setOrientation(LinearLayout.VERTICAL);
-        membership.setPadding(dp(16), dp(16), dp(16), dp(16));
-        android.graphics.drawable.GradientDrawable surface = new android.graphics.drawable.GradientDrawable();
-        surface.setColor(0xff261a1d);
-        surface.setCornerRadius(dp(14));
-        membership.setBackground(surface);
-        LinearLayout.LayoutParams panel = new LinearLayout.LayoutParams(-1, -2);
-        panel.topMargin = dp(18);
-        panel.bottomMargin = dp(8);
-        root.addView(membership, panel);
-        statusTitle = AuthScreen.label(membership, "Đang kiểm tra gói…", 19, 0xffffd698);
-        statusTitle.setTypeface(null, android.graphics.Typeface.BOLD);
-        status = AuthScreen.label(membership, "", 14, 0xfff0e4e6);
-        status.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        body = new LinearLayout(this);
-        body.setOrientation(LinearLayout.VERTICAL);
-        root.addView(body);
-        button(root, "Cập nhật trạng thái gói", this::refresh);
-        button(root, "‹ Quay lại", this::finish);
+        LinearLayout membership = column();
+        membership.setPadding(dp(16), dp(13), dp(16), dp(13));
+        membership.setBackground(surface(PANEL, BORDER, 14));
+        addBelow(root, membership, 16);
+        statusTitle = text("Đang kiểm tra gói…", 17, TEXT, true);
+        statusTitle.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        membership.addView(statusTitle);
+        if (user.getEmail() != null) addBelow(membership, text(user.getEmail(), 13, MUTED, false), 3);
+        status = text("", 14, MUTED, false);
+        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        addBelow(membership, status, 7);
+        status.setVisibility(View.GONE);
+        body = column();
+        addBelow(root, body, 18);
+        MaterialButton refresh = actionButton("Cập nhật trạng thái gói", false);
+        refresh.setOnClickListener(v -> { if (!busy) refresh(); });
+        addBelow(root, refresh, 12);
         CinemaStyle.applyInsets(scroll);
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putBoolean("premiumYearly", yearlySelected);
     }
 
     @Override protected void onResume() {
@@ -170,9 +204,103 @@ public class PremiumActivity extends AppCompatActivity {
     }
 
     private void showPaymentLinks() {
-        AuthScreen.label(body, "Thanh toán thử nghiệm qua Stripe", 14, 0xffd0c7d7);
-        button(body, "Gói tháng · Mở Stripe", () -> openPaymentLink(R.string.stripe_sandbox_month_link));
-        button(body, "Gói năm · Mở Stripe", () -> openPaymentLink(R.string.stripe_sandbox_year_link));
+        showPlans(true);
+    }
+
+    private void setStatus(String message) {
+        status.setText(message);
+        status.setVisibility(message.isEmpty() ? View.GONE : View.VISIBLE);
+    }
+
+    private void addPremiumHero(LinearLayout root) {
+        FrameLayout hero = new FrameLayout(this);
+        hero.setMinimumHeight(dp(196));
+        hero.setBackground(surface(PANEL, 0, 16));
+        hero.setClipToOutline(true);
+        addBelow(root, hero, 6);
+
+        ImageView artwork = new ImageView(this);
+        artwork.setImageResource(R.drawable.welcome_poster_collage);
+        artwork.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        artwork.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        artwork.setForeground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{0xff100e11, 0xe2100e11, 0x25100e11}));
+        hero.addView(artwork, new FrameLayout.LayoutParams(-1, dp(196), Gravity.BOTTOM));
+
+        LinearLayout introduction = column();
+        introduction.setPadding(dp(19), dp(22), dp(19), dp(23));
+        hero.addView(introduction, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+        TextView title = text("Premium", 39, TEXT, true);
+        title.setLetterSpacing(-0.025f);
+        ViewCompat.setAccessibilityHeading(title, true);
+        introduction.addView(title);
+        TextView benefit = text("Mở khóa phim và tập dành riêng cho thành viên.", 15, TEXT, false);
+        benefit.setMaxWidth(dp(215));
+        LinearLayout.LayoutParams benefitPosition = new LinearLayout.LayoutParams(-2, -2);
+        benefitPosition.topMargin = dp(5);
+        introduction.addView(benefit, benefitPosition);
+    }
+
+    private void showPlans(boolean paymentLinks) {
+        TextView heading = text("Chọn gói Premium", 21, TEXT, true);
+        ViewCompat.setAccessibilityHeading(heading, true);
+        body.addView(heading);
+
+        RadioGroup choices = new RadioGroup(this);
+        choices.setOrientation(LinearLayout.VERTICAL);
+        addBelow(body, choices, 11);
+        RadioButton month = planChoice("Gói 1 tháng", "Gia hạn mỗi tháng");
+        RadioButton year = planChoice("Gói 1 năm", "Gia hạn mỗi năm");
+        choices.addView(month, new RadioGroup.LayoutParams(-1, -2));
+        RadioGroup.LayoutParams annual = new RadioGroup.LayoutParams(-1, -2);
+        annual.topMargin = dp(7);
+        choices.addView(year, annual);
+
+        MaterialButton purchase = actionButton("", true);
+        addBelow(body, purchase, 12);
+        addBelow(body, text("Stripe Sandbox · Xem giá và xác nhận tại Checkout.", 13, MUTED, false), 5);
+        choices.setOnCheckedChangeListener((group, checkedId) -> {
+            yearlySelected = checkedId == year.getId();
+            month.setBackground(planSurface(!yearlySelected));
+            year.setBackground(planSurface(yearlySelected));
+            purchase.setText(yearlySelected ? "Đăng ký gói năm" : "Đăng ký gói tháng");
+        });
+        choices.check(yearlySelected ? year.getId() : month.getId());
+        purchase.setOnClickListener(v -> {
+            if (busy || refreshing) return;
+            if (paymentLinks) {
+                openPaymentLink(yearlySelected ? R.string.stripe_sandbox_year_link : R.string.stripe_sandbox_month_link);
+            } else {
+                checkout(yearlySelected ? "year" : "month");
+            }
+        });
+    }
+
+    private RadioButton planChoice(String title, String cycle) {
+        RadioButton option = new androidx.appcompat.widget.AppCompatRadioButton(this);
+        option.setId(View.generateViewId());
+        option.setTextSize(16);
+        option.setTextColor(TEXT);
+        option.setMinHeight(dp(61));
+        option.setPadding(dp(14), dp(8), dp(13), dp(8));
+        option.setCompoundDrawablePadding(dp(9));
+        option.setButtonTintList(new ColorStateList(
+                new int[][]{new int[]{android.R.attr.state_checked}, new int[]{}},
+                new int[]{ACCENT, MUTED}));
+        SpannableString label = new SpannableString(title + "\n" + cycle);
+        label.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), 0, title.length(),
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        label.setSpan(new ForegroundColorSpan(MUTED), title.length() + 1, label.length(),
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        label.setSpan(new RelativeSizeSpan(13f / 16f), title.length() + 1, label.length(),
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        option.setText(label);
+        return option;
+    }
+
+    private RippleDrawable planSurface(boolean selected) {
+        return new RippleDrawable(ColorStateList.valueOf(0x2cffffff),
+                surface(selected ? 0xff321d27 : PANEL, selected ? ACCENT : BORDER, 12), null);
     }
 
     private void openPaymentLink(int linkResource) {
@@ -183,18 +311,73 @@ public class PremiumActivity extends AppCompatActivity {
             getPreferences(MODE_PRIVATE).edit().putString(uid + "_stripe_link_plan",
                     linkResource == R.string.stripe_sandbox_month_link ? "month" : "year").apply();
         } catch (android.content.ActivityNotFoundException e) {
-            status.setText("Thiết bị chưa có trình duyệt để mở Stripe.");
+            setStatus("Thiết bị chưa có trình duyệt để mở Stripe.");
         }
     }
 
     private void button(LinearLayout parent, String label, Runnable action) {
-        MaterialButton b = new MaterialButton(this);
-        b.setText(label);
-        b.setAllCaps(false);
-        b.setMinHeight(dp(48));
-        b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xff752f45));
-        parent.addView(b, new LinearLayout.LayoutParams(-1, -2));
+        MaterialButton b = actionButton(label, true);
+        addBelow(parent, b, 12);
         b.setOnClickListener(v -> { if (!busy && (!refreshing || parent != body)) action.run(); });
+    }
+
+    private MaterialButton actionButton(String label, boolean primary) {
+        MaterialButton button = new MaterialButton(this, null,
+                primary ? com.google.android.material.R.attr.materialButtonStyle
+                        : com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        button.setText(label);
+        button.setAllCaps(false);
+        button.setTextColor(TEXT);
+        button.setTextSize(15);
+        button.setTypeface(null, Typeface.BOLD);
+        button.setMinHeight(dp(primary ? 52 : 48));
+        button.setCornerRadius(dp(10));
+        button.setBackgroundTintList(ColorStateList.valueOf(primary ? PURCHASE : BACKGROUND));
+        button.setStrokeWidth(primary ? 0 : dp(1));
+        button.setStrokeColor(ColorStateList.valueOf(BORDER));
+        button.setRippleColor(ColorStateList.valueOf(0x35ffffff));
+        return button;
+    }
+
+    private ImageButton iconAction(int icon, String label) {
+        ImageButton button = new ImageButton(this);
+        button.setImageResource(icon);
+        button.setImageTintList(ColorStateList.valueOf(TEXT));
+        button.setContentDescription(label);
+        android.util.TypedValue background = new android.util.TypedValue();
+        if (getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, background, true)) {
+            button.setBackgroundResource(background.resourceId);
+        }
+        return button;
+    }
+
+    private GradientDrawable surface(int color, int stroke, int radius) {
+        GradientDrawable surface = new GradientDrawable();
+        surface.setColor(color);
+        surface.setCornerRadius(dp(radius));
+        if (stroke != 0) surface.setStroke(dp(1), stroke);
+        return surface;
+    }
+
+    private LinearLayout column() {
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        return layout;
+    }
+
+    private TextView text(String value, int size, int color, boolean bold) {
+        TextView view = new TextView(this);
+        view.setText(value);
+        view.setTextSize(size);
+        view.setTextColor(color);
+        if (bold) view.setTypeface(null, Typeface.BOLD);
+        return view;
+    }
+
+    private void addBelow(LinearLayout parent, View view, int margin) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.topMargin = dp(margin);
+        parent.addView(view, params);
     }
 
     private int dp(int value) {
@@ -213,7 +396,7 @@ public class PremiumActivity extends AppCompatActivity {
         if (showLoading) {
             body.removeAllViews();
             statusTitle.setText("Đang kiểm tra gói…");
-            status.setText("");
+            setStatus("");
         }
         PremiumAccess.membership(uid).addOnSuccessListener(doc -> {
             refreshing = false;
@@ -223,27 +406,25 @@ public class PremiumActivity extends AppCompatActivity {
                 getPreferences(MODE_PRIVATE).edit().remove(uid + "_stripe_pending")
                         .remove(uid + "_stripe_link_plan").apply();
                 showActivePlan(doc);
-                addPlaybackReturn();
                 return;
             }
             statusTitle.setText(doc.getTimestamp("paidThrough") != null ? "Gói Premium đã hết hạn" : "Chưa có Premium");
             if (usesPaymentLinks()) {
                 String plan = getPreferences(MODE_PRIVATE).getString(uid + "_stripe_link_plan", null);
-                status.setText(plan == null ? "Kết quả thanh toán thử được xem trên Stripe. Bản này chưa đồng bộ giao dịch thử vào tài khoản."
+                setStatus(plan == null ? "Kết quả thanh toán thử được xem trên Stripe. Bản này chưa đồng bộ giao dịch thử vào tài khoản."
                         : ("year".equals(plan) ? "Đã mở Stripe cho gói năm." : "Đã mở Stripe cho gói tháng.")
                         + "\nNếu Stripe đã báo thành công, giao dịch thử đã được ghi ở Stripe. Bản này chưa đồng bộ kết quả vào tài khoản.");
                 showPaymentLinks();
             } else {
                 boolean pending = getPreferences(MODE_PRIVATE).getBoolean(uid + "_stripe_pending", false);
-                status.setText(pending ? (retriesLeft > 0 ? "Đang chờ xác nhận từ Stripe. App sẽ tự kiểm tra lại."
+                setStatus(pending ? (retriesLeft > 0 ? "Đang chờ xác nhận từ Stripe. App sẽ tự kiểm tra lại."
                         : "Chưa nhận được xác nhận từ Stripe. Hãy bấm Cập nhật trạng thái gói sau ít giây.")
-                        : "Chọn gói tháng hoặc năm để thanh toán thử qua Stripe.");
+                        : "");
                 if (pending && retriesLeft > 0) {
                     retriesLeft--;
                     refreshHandler.postDelayed(retryMembership, 4000);
                 }
-                button(body, "Premium · 1 tháng", () -> checkout("month"));
-                button(body, "Premium · 1 năm", () -> checkout("year"));
+                showPlans(false);
             }
         }).addOnFailureListener(e -> {
             refreshing = false;
@@ -253,7 +434,7 @@ public class PremiumActivity extends AppCompatActivity {
                     && ((FirebaseFirestoreException) e).getCode() == FirebaseFirestoreException.Code.PERMISSION_DENIED;
             android.util.Log.w("PremiumActivity", "Could not load the account entitlement", e);
             statusTitle.setText("Chưa kiểm tra được gói");
-            status.setText(denied ? "Firebase chưa cho phép đọc gói của tài khoản. Cần cập nhật Firestore Rules."
+            setStatus(denied ? "Firebase chưa cho phép đọc gói của tài khoản. Cần cập nhật Firestore Rules."
                     : "Chưa kết nối được với Firebase. Kiểm tra mạng rồi bấm Cập nhật trạng thái gói.");
             if (usesPaymentLinks()) showPaymentLinks();
         });
@@ -267,50 +448,52 @@ public class PremiumActivity extends AppCompatActivity {
         String label = "year".equals(plan) ? "Premium · 1 năm" : "Premium · 1 tháng";
         boolean verified = "stripe_sandbox".equals(doc.getString("environment"));
         statusTitle.setText("Premium đang hoạt động");
-        status.setText(label + "\n" + (scheduled ? "Đã ngừng gia hạn. Xem đến " : "Có hiệu lực đến ") + expires
-                + (verified ? "\nStripe đã xác nhận thanh toán thử nghiệm." : ""));
+        setStatus(label + "\nCó hiệu lực đến " + expires
+                + (verified ? "\nThanh toán thử nghiệm qua Stripe Sandbox" : ""));
+        addPlaybackReturn();
 
         String id = doc.getString("subscriptionId");
         if (id == null || !verified || usesPaymentLinks()) return;
-        LinearLayout actions = new LinearLayout(this);
-        actions.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        body.addView(actions);
-        if (!scheduled) {
-            MaterialButton stop = new MaterialButton(this,
-                    null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
-            stop.setAllCaps(false);
-            stop.setText("Tắt tự gia hạn");
-            actions.addView(stop, new LinearLayout.LayoutParams(0, -2, 1));
-            stop.setOnClickListener(v -> {
-                if (!busy) confirmCancellation(id, false);
-            });
-        } else {
-            actions.addView(new android.view.View(this), new LinearLayout.LayoutParams(0, 1, 1));
-        }
-        TextView more = new TextView(this);
-        more.setText("⋮");
-        more.setTextSize(24);
-        more.setTextColor(0xffd0c7d7);
-        more.setGravity(android.view.Gravity.CENTER);
-        more.setContentDescription("Tùy chọn Stripe Sandbox");
-        int size = Math.round(48 * getResources().getDisplayMetrics().density);
-        actions.addView(more, new LinearLayout.LayoutParams(size, size));
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        addBelow(body, header, 8);
+        TextView heading = text("Quản lý gói", 21, TEXT, true);
+        ViewCompat.setAccessibilityHeading(heading, true);
+        header.addView(heading, new LinearLayout.LayoutParams(0, -2, 1));
+        ImageButton more = iconAction(R.drawable.ic_premium_more, "Tùy chọn hủy gói thử nghiệm");
+        header.addView(more, new LinearLayout.LayoutParams(dp(48), dp(48)));
         more.setOnClickListener(v -> {
             if (busy) return;
             PopupMenu menu = new PopupMenu(this, more);
             menu.getMenu().add("Hủy ngay · Sandbox").setOnMenuItemClickListener(item -> {
-                if (!busy) confirmCancellation(id, true);
+                if (!busy) confirmCancellation(id, true, expires);
                 return true;
             });
             menu.show();
         });
+
+        LinearLayout renewal = column();
+        renewal.setPadding(dp(15), dp(11), dp(15), dp(14));
+        renewal.setBackground(surface(PANEL, BORDER, 14));
+        addBelow(body, renewal, 2);
+        if (scheduled) {
+            renewal.addView(text("Đã tắt tự gia hạn", 16, TEXT, true));
+            addBelow(renewal, text("Bạn vẫn xem được Premium đến " + expires + ".", 14, MUTED, false), 5);
+        } else {
+            MaterialButton stop = actionButton("Tắt tự gia hạn", false);
+            renewal.addView(stop, new LinearLayout.LayoutParams(-1, -2));
+            stop.setOnClickListener(v -> { if (!busy) confirmCancellation(id, false, expires); });
+            addBelow(renewal, text("Chỉ dừng gia hạn ở kỳ tới. Gói hiện tại vẫn có hiệu lực đến "
+                    + expires + ".", 14, MUTED, false), 6);
+        }
     }
 
-    private void confirmCancellation(String id, boolean immediately) {
+    private void confirmCancellation(String id, boolean immediately, CharSequence expires) {
         new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                .setTitle(immediately ? "Hủy gói ngay?" : "Tắt tự gia hạn?")
-                .setMessage(immediately ? "Quyền xem Premium kết thúc ngay. Thao tác này chỉ áp dụng cho gói thử nghiệm."
-                        : "Bạn vẫn xem được Premium đến hết kỳ đã thanh toán. Stripe sẽ ngừng gia hạn.")
+                .setTitle(immediately ? "Bạn có chắc muốn hủy gói ngay?"
+                        : "Bạn có chắc muốn tắt tự gia hạn?")
+                .setMessage(immediately ? "Quyền xem Premium sẽ kết thúc ngay khi Stripe xác nhận hủy gói thử nghiệm."
+                        : "Bạn vẫn xem được Premium đến " + expires + ". Gói sẽ hết hạn sau thời điểm đó.")
                 .setNegativeButton("Quay lại", null)
                 .setPositiveButton(immediately ? "Hủy ngay" : "Tắt tự gia hạn", (dialog, which) -> {
                     if (!busy) cancelPlan(id, immediately);
@@ -320,7 +503,7 @@ public class PremiumActivity extends AppCompatActivity {
     private void cancelPlan(String id, boolean immediately) {
         if (!sameAccount()) { finish(); return; }
         busy = true;
-        status.setText("Đang cập nhật gói trên Stripe…");
+        setStatus("Đang cập nhật gói trên Stripe…");
         JSONObject payload = new JSONObject();
         try {
             payload.put("subscriptionId", id);
@@ -347,7 +530,7 @@ public class PremiumActivity extends AppCompatActivity {
     private void checkout(String plan) {
         if (!sameAccount()) { finish(); return; }
         busy = true;
-        status.setText("Đang mở Stripe Checkout…");
+        setStatus("Đang mở Stripe Checkout…");
         postStripe("stripeSandboxCheckout", "{\"plan\":\"" + plan + "\"}", response -> {
             Uri uri = Uri.parse(response.optString("url"));
             if (!"https".equals(uri.getScheme()) || !"checkout.stripe.com".equals(uri.getHost())) {
@@ -399,12 +582,12 @@ public class PremiumActivity extends AppCompatActivity {
             startActivity(new Intent(Intent.ACTION_VIEW, uri));
             getPreferences(MODE_PRIVATE).edit().putBoolean(uid + "_stripe_pending", true).apply();
         } catch (android.content.ActivityNotFoundException e) {
-            status.setText("Thiết bị chưa có trình duyệt để mở Stripe Checkout.");
+            setStatus("Thiết bị chưa có trình duyệt để mở Stripe Checkout.");
         }
     }
 
     private void checkoutFailed(String message) {
         busy = false;
-        if (sameAccount()) status.setText(message);
+        if (sameAccount()) setStatus(message);
     }
 }
